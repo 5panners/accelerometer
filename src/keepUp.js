@@ -1,4 +1,4 @@
-// Keep-up: a table tennis ball that starts on the middle of the bat and is kept bouncing. Real units underneath (scene unit = 10 cm): gravity 9.81 m/s²,
+// Keep-up: a table tennis ball that starts at rest on the middle of the bat (free to roll off) and is kept bouncing. Real units underneath (scene unit = 10 cm): gravity 9.81 m/s²,
 // a 40 mm, 2.7 g ball with air drag, and a rubber bounce of about 0.82.
 //
 // The bat does not really travel (the phone cannot measure where the hand is), but it does turn, and that is
@@ -14,7 +14,9 @@ const GRAV = 9.81 * U;
 const DRAG = 0.14 / U;           // ½ρ·Cd·A / m, per scene unit
 const GRIP = 0.85;
 export const BOUNCE_DEFAULT = 0.82, BOUNCE_MIN = 0.5, BOUNCE_MAX = 0.98;
-const LAUNCH_SPEED = 6;          // the centre of the blade moving up at 0.6 m/s throws the ball off it
+const LAUNCH_SPEED = 6;          // the blade under a resting ball moving up at 0.6 m/s tosses it
+const REST_SPEED = 3;            // landing slower than 0.3 m/s: the ball settles and rolls instead of bouncing
+const ROLL_KEEP = 0.995;         // rolling resistance per contact
 const MIN_HIT_SPEED = 13;        // leaving the blade at 1.3 m/s (≈9 cm up) counts as a hit; slower is a dribble
 
 export class KeepUp {
@@ -31,7 +33,7 @@ export class KeepUp {
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.prevMatrix = null;
     this.restitution = +(localStorage.getItem('pm-keepup-bounce') || BOUNCE_DEFAULT);
-    this.state = 'off'; this.hits = 0; this.best = +(localStorage.getItem('pm-keepup-best') || 0);
+    this.state = 'off'; this.launched = false; this.hits = 0; this.best = +(localStorage.getItem('pm-keepup-best') || 0);
     this.apex = 0; this.lastApex = 0; this.lastHitAt = 0; this.lastContactAt = 0; this.missAt = 0; this.onChange = null;
     this.audio = null;
     // scratch
@@ -42,7 +44,7 @@ export class KeepUp {
 
   start() { this.group.visible = true; this.state = 'new'; this.prevMatrix = null; }
   stop() { this.group.visible = false; this.state = 'off'; this.changed(); }
-  changed() { this.onChange?.({ state: this.state, hits: this.hits, best: this.best, apex: this.lastApex, bounce: this.restitution }); }
+  changed() { this.onChange?.({ state: this.state, hits: this.hits, best: this.best, apex: this.lastApex, bounce: this.restitution, ready: this.state === 'play' && !this.launched }); }
   // how much of the ball's speed into the blade it keeps coming off it (coefficient of restitution)
   setBounce(e) {
     this.restitution = Math.min(BOUNCE_MAX, Math.max(BOUNCE_MIN, +e || BOUNCE_DEFAULT));
@@ -52,43 +54,29 @@ export class KeepUp {
 
   bladeCentre(matrix, out) { return out.set(0, B.cy, 0).applyMatrix4(matrix); }
 
-  // a new ball sits in the middle of the blade and rides along with it until a flick throws it up
-  drop() {
-    this.vel.set(0, 0, 0);
-    this.hits = 0; this.apex = 0; this.lastApex = 0;
-    this.state = 'held';
-    this.changed();
-  }
-
-  // the ball resting on the upward-facing rubber at the blade centre; launches when the blade moves up fast enough
-  hold(matrix, omega, handVel, pivot, now) {
+  // a new ball is placed at rest on the middle of the upward-facing rubber, then it is free: tilt the bat and it
+  // rolls, let it reach the edge and it falls off. A flick tosses it up to start the rally.
+  drop(matrix) {
     const n = this.n.set(0, 0, 1).transformDirection(matrix);
     const side = n.y >= 0 ? 1 : -1;
-    n.multiplyScalar(side);
-    const c = this.c.set(0, B.cy, side * B.face).applyMatrix4(matrix);
-    this.pos.copy(c).addScaledVector(n, R + 0.002);
-    const vb = this.vb.copy(omega).cross(this.tmp.subVectors(c, pivot)).add(handVel);
-    if (vb.dot(n) > LAUNCH_SPEED && vb.y > 0) {
-      // a toss: a flick past the threshold throws the ball 20–50 cm up (2–3.2 m/s), harder flicks higher,
-      // along the blade's facing with a little of the blade's sideways motion
-      const up = Math.min(32, 20 + (vb.dot(n) - LAUNCH_SPEED) * 2);
-      this.vel.copy(n).multiplyScalar(up).addScaledVector(this.tmp.copy(vb).addScaledVector(n, -vb.dot(n)), 0.5);
-      this.state = 'play'; this.lastHitAt = now; this.lastContactAt = 0; this.served = true;
-      this.tock(Math.min(1, vb.length() / 30));
-      this.changed();
-    }
+    this.c.set(0, B.cy, side * B.face).applyMatrix4(matrix);
+    this.pos.copy(this.c).addScaledVector(n, side * (R + 0.002));
+    this.vel.set(0, 0, 0);
+    this.hits = 0; this.apex = 0; this.lastApex = 0;
+    this.state = 'play'; this.launched = false; this.lastHitAt = performance.now(); this.lastContactAt = 0;
+    this.prevMatrix = matrix.clone();
+    this.changed();
   }
 
   // matrix: the bat's world matrix this frame; omega: bat angular velocity in the world (rad/s);
   // handVel: hand velocity in scene units/s; pivot: where the hand is; floorY: the floor's height
-  update(dt, matrix, omega, handVel, pivot, floorY, now) {
+  update(dt, matrix, omega, handVel, pivot, floorY, now, settled = true) {
     if (this.state === 'off') return;
-    if (this.state === 'new' || (this.state === 'missed' && now - this.missAt > 1600)) this.drop();
-    if (this.state === 'held') {
-      this.hold(matrix, omega, handVel, pivot, now);
-      this.ball.position.copy(this.pos); this.spot.visible = false;
-      this.prevMatrix = matrix.clone();
-      return;
+    if (this.state === 'new' || (this.state === 'missed' && now - this.missAt > 1600)) {
+      // place a new ball only once the bat has stopped swinging into its pose
+      if (!settled) { this.ball.visible = false; this.spot.visible = false; this.state = 'new'; return; }
+      this.ball.visible = true;
+      this.drop(matrix);
     }
     if (!this.prevMatrix) this.prevMatrix = matrix.clone();
 
@@ -130,7 +118,7 @@ export class KeepUp {
     }
     if (this.state === 'play' && this.pos.distanceTo(pivot) > 60) this.miss(now);
     // ball only dribbling or rolling on the blade with no real hit for a while: that rally is over
-    if (this.state === 'play' && now - this.lastContactAt < 250 && now - this.lastHitAt > 2500) this.miss(now);
+    if (this.state === 'play' && this.hits && now - this.lastContactAt < 250 && now - this.lastHitAt > 2500) this.miss(now);
 
     this.ball.position.copy(this.pos);
     this.placeSpot(matrix);
@@ -142,17 +130,36 @@ export class KeepUp {
     const c = this.c.set(this.lc.x, this.lc.y, side * B.face).applyMatrix4(matrix);
     // blade speed at the contact point: rotation about the hand plus the hand's own motion
     const vb = this.vb.copy(omega).cross(this.tmp.subVectors(c, pivot)).add(handVel);
+    const vbn = vb.dot(n);
+    // lying on the blade: it touched last frame and is not itself moving into or off the face
+    const lying = now - this.lastContactAt < 60 && Math.abs(this.vel.dot(n)) < REST_SPEED;
+    if (lying && vbn > LAUNCH_SPEED && n.y > 0.3) {
+      // a firm upward flick tosses a ball that is lying on the blade: 20–50 cm, harder flicks higher
+      const up = Math.min(32, 20 + (vbn - LAUNCH_SPEED) * 2);
+      this.vel.addScaledVector(n, up - this.vel.dot(n));
+      this.pos.copy(c).addScaledVector(n, R + 0.002);
+      this.launched = true; this.lastHitAt = now; this.lastContactAt = now;
+      this.tock(Math.min(1, vbn / 30));
+      this.changed();
+      return;
+    }
     const rel = this.vel.sub(vb);                   // ball speed relative to the blade (this.vel reused)
     const vn = rel.dot(n);
-    if (vn < 0) {
+    const resting = lying || vn > -REST_SPEED;
+    if (resting) {
+      // sitting or rolling on the rubber: no bounce, it keeps sliding downhill with a little rolling resistance
+      rel.addScaledVector(n, -vn).multiplyScalar(ROLL_KEEP);
+    } else if (vn < 0) {
       const tangential = this.tmp.copy(rel).addScaledVector(n, -vn).multiplyScalar(GRIP);
       rel.copy(n).multiplyScalar(-vn * this.restitution).add(tangential);
     }
     this.vel.copy(rel).add(vb);
     this.pos.copy(c).addScaledVector(n, R + 0.002);
     this.lastContactAt = now;
+    if (resting) return;
     const out = this.vel.clone().sub(vb).dot(n);   // how fast it leaves the blade
     if (out > MIN_HIT_SPEED && now - this.lastHitAt > 90) {
+      this.launched = true;
       this.lastHitAt = now; this.hits++; this.apex = 0;
       if (this.hits > this.best) { this.best = this.hits; localStorage.setItem('pm-keepup-best', String(this.best)); }
       this.tock(Math.min(1, out / 30));

@@ -198,7 +198,7 @@
     function showGame(g) {
       if (g.bounce != null) { $('pBounceVal').textContent = g.bounce.toFixed(2); if (document.activeElement !== $('pBounce')) $('pBounce').value = g.bounce; }
       $('pHits').textContent = g.hits;
-      $('pGameMsg').textContent = g.state === 'missed' ? `dropped it! best ${g.best}` : g.state === 'held' ? `flick up to launch · best ${g.best}` : `hits · best ${g.best}${g.hits ? ` · last ${Math.round(g.apex)} cm` : ''}`;
+      $('pGameMsg').textContent = g.state === 'missed' ? `dropped it! best ${g.best}` : g.ready ? `flick up to toss · best ${g.best}` : `hits · best ${g.best}${g.hits ? ` · last ${Math.round(g.apex)} cm` : ''}`;
     }
     $('pDrop').addEventListener('click', () => send({ t: 'drop' }));
     $('pBounce').addEventListener('input', (e) => { $('pBounceVal').textContent = (+e.target.value).toFixed(2); send({ t: 'bounce', e: +e.target.value }); });

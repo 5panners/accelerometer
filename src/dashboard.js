@@ -95,7 +95,7 @@ game.onChange = (g) => {
   $('gBounceVal').textContent = g.bounce.toFixed(2);
   if (document.activeElement !== $('gBounce')) $('gBounce').value = g.bounce;
   $('gMsg').textContent = g.state === 'missed' ? (g.hits ? `Dropped it after ${g.hits} hit${g.hits === 1 ? '' : 's'}! New ball…` : 'Missed! New ball…')
-    : g.state === 'held' ? 'Hold the bat level, then flick up to launch the ball' : g.hits ? '' : 'Keep it bouncing: small flicks up as it lands';
+    : g.ready ? 'Keep the bat level so the ball stays on, then flick up to toss it' : g.hits ? '' : 'Keep it bouncing: small flicks up as it lands';
   sendPhone({ t: 'game', ...g });
 };
 const gOmega = new THREE.Vector3(), gHand = new THREE.Vector3();
@@ -285,7 +285,8 @@ function frame(now) {
     bat.updateWorldMatrix(true, false);
     gOmega.set(st.r[1], st.r[2], st.r[0]).multiplyScalar(DEG).applyQuaternion(turner.quaternion);
     gHand.copy(st.vHand).multiplyScalar(10);
-    game.update(dt, bat.matrixWorld, gOmega, gHand, mover.position, floor.position.y, now);
+    const settled = turner.quaternion.angleTo(st.qTarget) < 0.03 && Math.hypot(...st.r) < 60;
+    game.update(dt, bat.matrixWorld, gOmega, gHand, mover.position, floor.position.y, now, settled);
   }
 
   // trail of where the phone has been
