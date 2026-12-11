@@ -5,7 +5,6 @@
   "type": "module",
   "description": "Stream an iPhone's accelerometer, gyro and orientation to a live dashboard on the Mac over WebRTC.",
   "scripts": {
-    "start": "node server.js",
-    "test": "node test/tracker.test.js"
+    "start": "node server.js"
   }
 }

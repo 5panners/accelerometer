@@ -27,7 +27,6 @@
       <span class="spacer"></span>
       <div class="tools">
         <button id="btnRecenter" title="Hold the phone flat, top pointing at this screen">Recenter</button>
-        <button id="btnZero" title="Make where the phone is now the start point">Zero position</button>
         <button id="btnPeaks">Reset peaks</button>
         <button id="btnPause">Pause graphs</button>
         <button id="btnRecord">● Record CSV</button>
@@ -49,7 +48,6 @@
         <span><i class="sw" style="background:#ff6b6b"></i>x</span>
         <span><i class="sw" style="background:#5bd37a"></i>y</span>
         <span><i class="sw" style="background:#5aa9ff"></i>z (out of screen)</span>
-        <span>grid squares 10 cm</span>
         <span>drag to orbit · scroll to zoom</span>
       </div>
       <div class="pair" id="pair">
@@ -110,22 +108,6 @@
           <dt>Compass heading</dt><dd class="num" id="oHead">–</dd>
           <dt>Pose</dt><dd id="oPose">–</dd>
         </dl>
-      </div>
-
-      <div class="card">
-        <h3>Position <span>cm from start, estimated</span></h3>
-        <div class="xyz">
-          <div class="x"><label>right +</label><b class="num" id="pX">–</b></div>
-          <div class="y"><label>up +</label><b class="num" id="pY">–</b></div>
-          <div class="z"><label>in + (to Mac)</label><b class="num" id="pZ">–</b></div>
-          <div><label>distance</label><b class="num" id="pD">–</b></div>
-        </div>
-        <dl class="kv" style="margin-top:8px">
-          <dt>Path travelled</dt><dd class="num" id="pPath">–</dd>
-          <dt>Tracking</dt><dd id="pState">–</dd>
-          <dt>Learned sensor offset</dt><dd class="num" id="pBias">–</dd>
-        </dl>
-        <p class="muted small" style="margin:6px 0 0">Move from one still point to another; pausing briefly lets it cancel drift. Slow glides are under-counted.</p>
       </div>
 
       <div class="card">
