@@ -36,7 +36,7 @@
   </main>
 
   <script type="module">
-    import { peerIdFor, peerError } from './src/link.js';
+    import { peerIdFor, peerError, PEER_OPTIONS, iceState } from './src/link.js';
 
     const $ = (id) => document.getElementById(id);
     const codeInput = $('code'), startBtn = $('start'), statusEl = $('status');
@@ -44,7 +44,7 @@
     codeInput.value = fromHash || localStorage.getItem('pm-code') || '';
     if (!window.isSecureContext) $('insecure').hidden = false;
 
-    let peer = null, conn = null, code = '', streaming = false, seq = 0, retry = 0;
+    let peer = null, conn = null, code = '', streaming = false, seq = 0, retry = 0, openTimer = 0, attempt = 0, lastPing = 0;
     let ori = [0, 0, 0], heading = null, count = 0, lastHzAt = performance.now(), hz = 0;
     const r3 = (v) => (v == null ? 0 : Math.round(v * 1000) / 1000);
     const setStatus = (text, cls = '') => { statusEl.textContent = text; statusEl.className = `status ${cls}`; };
@@ -62,36 +62,62 @@
     async function keepAwake() {
       try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported or not visible */ }
     }
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && streaming) keepAwake(); });
+    // back from the lock screen or another app: the link has usually died meanwhile, so check it at once
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !streaming) return;
+      keepAwake();
+      if (!conn?.open || performance.now() - lastPing > 3000) connect();
+    });
 
+    // Each attempt: register with the broker, ask for the dashboard's id, wait for the WebRTC link to open.
+    // Every step has a timeout, so a link that silently fails to set up is retried instead of hanging.
     function connect() {
-      clearTimeout(retry);
-      try { peer?.destroy(); } catch { /* gone */ }
-      setStatus('Connecting…');
-      peer = new Peer({ debug: 1 });
-      peer.on('error', (err) => {
-        setStatus(peerError(err) + ' Retrying…', 'bad');
-        retry = setTimeout(connect, 2500);
-      });
-      peer.on('open', () => {
-        const c = peer.connect(peerIdFor(code), { reliable: false, serialization: 'json' });
+      clearTimeout(retry); clearTimeout(openTimer);
+      const old = peer; peer = null; conn = null;
+      try { old?.destroy(); } catch { /* gone */ }
+      attempt++;
+      const tag = attempt > 1 ? ` (attempt ${attempt})` : '';
+      setStatus(`Reaching the connection service…${tag}`);
+      const p = (peer = new Peer(PEER_OPTIONS));
+      const again = (msg, ms = 2500) => {
+        if (peer !== p) return;
+        clearTimeout(openTimer); clearTimeout(retry);
+        setStatus(`${msg} Retrying…`, 'bad');
+        retry = setTimeout(connect, ms);
+      };
+      openTimer = setTimeout(() => again('The connection service did not answer.'), 10000);
+      p.on('error', (err) => again(peerError(err), err.type === 'peer-unavailable' ? 3000 : 2500));
+      p.on('open', () => {
+        if (peer !== p) return;
+        clearTimeout(openTimer);
+        setStatus(`Looking for dashboard ${code}…${tag}`);
+        const c = p.connect(peerIdFor(code), { reliable: false, serialization: 'json' });
         conn = c;
+        const ice = () => { if (conn === c && !c.open) setStatus(`Linking to dashboard ${code}: ${iceState(c)}…${tag}`); };
+        c.on('iceStateChanged', ice);
+        openTimer = setTimeout(() => again(`Dashboard ${code} found, but the direct link did not open (${iceState(c)}).`), 12000);
         c.on('open', () => {
+          if (conn !== c) return;
+          clearTimeout(openTimer);
+          attempt = 0; lastPing = performance.now();
           setStatus(`Connected to dashboard ${code}`, 'good');
           c.send({ t: 'hello', ua: navigator.userAgent, screen: [screen.width, screen.height] });
         });
         c.on('data', (m) => {
-          if (m?.t === 'ping') c.send({ t: 'pong', c: m.c });
+          if (m?.t === 'ping') { lastPing = performance.now(); c.send({ t: 'pong', c: m.c }); }
         });
-        c.on('close', () => {
-          if (conn !== c) return;
-          conn = null;
-          setStatus('Dashboard closed the connection. Reconnecting…', 'bad');
-          retry = setTimeout(connect, 2000);
-        });
+        c.on('close', () => { if (conn === c) again('The dashboard connection closed.', 1500); });
         c.on('error', () => {});
       });
     }
+
+    // the dashboard pings every second: silence means the link is dead even if WebRTC has not noticed yet
+    setInterval(() => {
+      if (streaming && conn?.open && performance.now() - lastPing > 5000) {
+        setStatus('Lost the dashboard. Reconnecting…', 'bad');
+        connect();
+      }
+    }, 1000);
 
     function send(m) { if (conn?.open) { try { conn.send(m); } catch { /* closing */ } } }
 
@@ -133,6 +159,7 @@
       startBtn.textContent = 'Reconnect';
       $('live').hidden = false;
       keepAwake();
+      attempt = 0;
       connect();
     });
 

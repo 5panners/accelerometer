@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PhoneModel, H } from './phoneModel.js';
 import { Graph } from './graph.js';
-import { peerIdFor, newCode, peerError } from './link.js';
+import { peerIdFor, newCode, peerError, PEER_OPTIONS, iceState } from './link.js';
 
 const PAGES = 'https://5panners.github.io/accelerometer/';
 const G = 9.80665, DEG = Math.PI / 180;
@@ -299,47 +299,70 @@ async function showPairing() {
   } else $('qr').textContent = 'QR library did not load';
 }
 
+// The dashboard registers under its code and keeps that code across reloads, so a phone that already has it
+// can reconnect. After a reload the broker may still hold the old registration for a few seconds: wait and
+// retry the same code rather than switching to a new one the phone does not know.
+let idRetries = 0, lastData = 0;
 function host() {
-  try { peer?.destroy(); } catch { /* gone */ }
+  const old = peer; peer = null;
+  try { old?.destroy(); } catch { /* gone */ }
   localStorage.setItem('pm-host-code', code);
   showPairing();
   setConn('Connecting to broker…');
   if (typeof Peer === 'undefined') { setConn('PeerJS did not load (offline?)', 'bad'); return; }
-  const p = (peer = new Peer(peerIdFor(code), { debug: 1 }));
-  p.on('open', () => { if (!conn) setConn('Waiting for phone'); });
+  const p = (peer = new Peer(peerIdFor(code), PEER_OPTIONS));
+  p.on('open', () => { if (peer !== p) return; idRetries = 0; if (!conn?.open) setConn('Waiting for phone'); });
   p.on('error', (err) => {
-    if (err.type === 'unavailable-id') { code = newCode(); host(); return; } // another tab has this code
+    if (peer !== p) return;
+    if (err.type === 'unavailable-id') {
+      if (++idRetries <= 8) { setConn(`Code ${code} still held by the broker, retrying…`, 'bad'); setTimeout(() => { if (peer === p) host(); }, 4000); }
+      else { idRetries = 0; code = newCode(); host(); }  // really in use, e.g. another dashboard tab
+      return;
+    }
+    if (err.type === 'peer-unavailable') return;          // not ours: only phones look peers up
     setConn(peerError(err), 'bad');
-    if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) setTimeout(() => { if (peer === p) host(); }, 4000);
+    if (['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(err.type)) setTimeout(() => { if (peer === p) host(); }, 4000);
   });
   p.on('disconnected', () => { if (peer === p && !p.destroyed) p.reconnect(); });
   p.on('connection', (c) => {
-    if (conn && conn !== c) try { conn.close(); } catch { /* gone */ }  // newest phone wins
-    conn = c;
+    // a new phone link replaces the current one only once it has actually opened
+    const ice = () => { if (!c.open && !conn?.open) setConn(`Phone found, linking: ${iceState(c)}…`); };
+    c.on('iceStateChanged', ice); ice();
     c.on('open', () => {
+      if (conn && conn !== c) try { conn.close(); } catch { /* gone */ }
+      conn = c; lastData = performance.now();
       st.connected = true; st.since = st.since || Date.now(); st.lastSeq = -1; st.lastTs = null;
       setConn('Phone connected', 'good');
       $('pair').hidden = true;
       clearInterval(pingTimer);
-      pingTimer = setInterval(() => { if (c.open) c.send({ t: 'ping', c: performance.now() }); }, 1000);
+      pingTimer = setInterval(() => { if (c.open) try { c.send({ t: 'ping', c: performance.now() }); } catch { /* closing */ } }, 1000);
     });
     c.on('data', (m) => {
       if (!m || typeof m !== 'object' || conn !== c) return;
+      lastData = performance.now();
       if (m.t === 'm' && Array.isArray(m.a) && Array.isArray(m.g) && Array.isArray(m.r) && Array.isArray(m.o)) onSample(m);
       else if (m.t === 'pong') { const rtt = performance.now() - m.c; st.rtt = st.rtt == null ? rtt : st.rtt * 0.7 + rtt * 0.3; }
       else if (m.t === 'recenter') recenter();
       else if (m.t === 'hello') st.device = /iPhone/.test(m.ua) ? 'iPhone' : /Android/.test(m.ua) ? 'Android' : 'phone';
     });
-    c.on('close', () => {
-      if (conn !== c) return;
-      conn = null; st.connected = false; st.dirty = true;
-      clearInterval(pingTimer);
-      setConn('Phone disconnected', 'bad');
-      $('pair').hidden = false;
-    });
+    c.on('close', () => { if (conn === c) phoneGone('Phone disconnected'); });
     c.on('error', () => {});
   });
 }
+function phoneGone(text) {
+  try { conn?.close(); } catch { /* gone */ }
+  conn = null; st.connected = false; st.dirty = true;
+  clearInterval(pingTimer);
+  setConn(text, 'bad');
+  $('pair').hidden = false;
+}
+// watchdog: a silent phone is a gone phone, and a broker registration that was lost is made again
+setInterval(() => {
+  if (conn && st.connected && performance.now() - lastData > 5000) phoneGone('Phone stopped sending (locked or closed?)');
+  if (idRetries) return;                                   // host() is already waiting to retry the code
+  if (!peer || peer.destroyed) host();
+  else if (peer.disconnected) { try { peer.reconnect(); } catch { host(); } }
+}, 2000);
 host();
 
 /* ============================================================== toolbar */
@@ -377,5 +400,63 @@ $('btnRecord').onclick = (e) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 
+/* ============================================================== link details */
+// What the WebRTC connection is actually using, from RTCPeerConnection.getStats(): which candidate pair ICE
+// picked (local network, through the router via STUN, or relayed), UDP/TCP, DTLS encryption and traffic.
+const ROUTE_TYPE = { host: 'local address', srflx: 'public address (STUN)', prflx: 'peer-reflexive', relay: 'TURN relay' };
+let lastBytes = null;
+async function linkStats() {
+  const set = (id, v, cls) => { const e = $(id); if (e.textContent !== v) e.textContent = v; if (cls !== undefined) e.className = cls; };
+  const host = peer?.options?.host || '0.peerjs.com';
+  set('lSig', peer?.open ? `PeerJS broker ${host} · WebSocket (wss)` : peer ? 'registering with PeerJS broker…' : '–');
+  const c = conn, pc = c?.peerConnection;
+  if (!c?.open || !pc) {
+    set('lRoute', '–', 'route');
+    for (const id of ['lStack', 'lLocal', 'lRemote', 'lDtls', 'lChan', 'lRtt', 'lRate']) set(id, '–');
+    set('lIce', pc ? pc.iceConnectionState : '–');
+    lastBytes = null;
+    return;
+  }
+  const stats = await pc.getStats();
+  const byId = new Map(); stats.forEach((r) => byId.set(r.id, r));
+  let transport = null, pair = null, channel = null;
+  stats.forEach((r) => {
+    if (r.type === 'transport') transport = r;
+    if (r.type === 'data-channel' && r.label === c.dataChannel?.label) channel = r;
+  });
+  if (transport?.selectedCandidatePairId) pair = byId.get(transport.selectedCandidatePairId);
+  if (!pair) stats.forEach((r) => { if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || r.selected) && !pair) pair = r; });
+  const lc = pair && byId.get(pair.localCandidateId), rc = pair && byId.get(pair.remoteCandidateId);
+  const addr = (x) => { if (!x) return '–'; const a = x.address || x.ip || 'address hidden by browser'; return `${a.includes(':') ? `[${a}]` : a}:${x.port ?? '?'} · ${ROUTE_TYPE[x.candidateType] || x.candidateType}`; };
+  const proto = (lc?.protocol || rc?.protocol || 'udp').toUpperCase();
+
+  // Relayed only when a TURN server is in the path; otherwise the phone and the Mac talk directly. A public
+  // (often IPv6) address on a home network still usually means a direct hop over the same Wi-Fi.
+  let route = 'negotiating', cls = 'route';
+  if (lc && rc) {
+    if (lc.candidateType === 'relay' || rc.candidateType === 'relay') { route = 'Relayed (TURN)'; cls = 'route relay'; }
+    else { route = 'Peer-to-peer'; cls = 'route lan'; }
+  }
+  set('lRoute', route, cls);
+  set('lStack', `WebRTC data channel · SCTP / DTLS / ${proto}${lc?.relayProtocol ? ` (relay over ${lc.relayProtocol.toUpperCase()})` : ''}`);
+  set('lLocal', addr(lc));
+  set('lRemote', addr(rc));
+  const dtls = transport ? [transport.tlsVersion ? `DTLS ${transport.tlsVersion === 'FEFD' ? '1.2' : transport.tlsVersion === 'FEFC' ? '1.3' : transport.tlsVersion}` : 'DTLS', transport.dtlsCipher].filter(Boolean).join(' · ') : 'DTLS';
+  set('lDtls', `${dtls}${transport?.dtlsState ? ` (${transport.dtlsState})` : ''}`);
+  const dc = c.dataChannel;
+  const delivery = dc ? (dc.ordered ? 'ordered' : 'unordered') + (dc.maxRetransmits === 0 ? ', no resends' : dc.maxRetransmits == null && dc.maxPacketLifeTime == null ? ', reliable' : `, ${dc.maxRetransmits ?? dc.maxPacketLifeTime + ' ms'} resends`) : '';
+  set('lChan', `${delivery} · ${(c.serialization || 'json').toUpperCase()} messages`);
+  set('lIce', `${pc.iceConnectionState} · ${pc.connectionState || ''}`.replace(/ · $/, ''));
+  set('lRtt', pair?.currentRoundTripTime != null ? `${(pair.currentRoundTripTime * 1000).toFixed(1)} ms` : '–');
+  const now = performance.now();
+  const rx = pair?.bytesReceived ?? channel?.bytesReceived ?? 0, tx = pair?.bytesSent ?? channel?.bytesSent ?? 0;
+  if (lastBytes) {
+    const dt = (now - lastBytes.t) / 1000;
+    set('lRate', `${((rx - lastBytes.rx) / 1024 / dt).toFixed(1)} / ${((tx - lastBytes.tx) / 1024 / dt).toFixed(1)} KB/s`);
+  }
+  lastBytes = { t: now, rx, tx };
+}
+setInterval(() => { linkStats().catch(() => {}); }, 1000);
+
 // for testing without a phone: window.__pm.feed({...sample})
-window.__pm = { feed: (m) => { st.connected = true; onSample(m); }, st };
+window.__pm = { feed: (m) => { st.connected = true; onSample(m); }, st, get conn() { return conn; }, get peer() { return peer; } };
