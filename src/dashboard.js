@@ -272,8 +272,9 @@ async function phoneUrl() {
   return { url: `${PAGES}phone.html#${code}`, cert: false };
 }
 
-// The QR code as a PNG: black modules on white with the standard 4-module quiet zone baked into the pixels.
-// An image (not SVG or CSS colours) is left alone by dark mode, Auto Dark Mode and dark-theme extensions.
+// The QR code drawn straight onto a canvas: black modules on white with the standard 4-module quiet zone in the
+// pixels. Dark-mode extensions and forced-dark browser modes recolour CSS, SVG and often <img>, but leave canvas
+// pixels alone, so the code stays black on white whatever theme the Mac or browser uses.
 function qrImage(q) {
   const n = q.getModuleCount(), quiet = 4, scale = 8, size = (n + quiet * 2) * scale;
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -281,11 +282,9 @@ function qrImage(q) {
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, size, size);
   x.fillStyle = '#000000';
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + quiet) * scale, (r + quiet) * scale, scale, scale);
-  const img = new Image();
-  img.src = c.toDataURL('image/png');
-  img.alt = 'QR code for the phone page';
-  img.width = img.height = 220;
-  return img;
+  c.setAttribute('role', 'img');
+  c.setAttribute('aria-label', 'QR code for the phone page');
+  return c;
 }
 
 async function showPairing() {
