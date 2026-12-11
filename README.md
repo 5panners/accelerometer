@@ -11,6 +11,15 @@ iOS only gives motion sensors to HTTPS pages, which GitHub Pages provides.
 The dashboard shows live stats (rate, jitter, round trip, orientation, linear acceleration, g-force, rotation rate, peaks,
 jolts and free-falls), 10-second graphs, a 3D phone that follows the real one, and CSV recording.
 
+## Position tracking
+
+The 3D model moves by the real distance the phone moves, shown on a 10 cm grid and in the Position card.
+Position comes from integrating acceleration twice, which drifts. To keep it usable, every time the phone is
+held still (about 0.2 s) its speed is reset to zero, the drift from the last move is taken back off, and the
+sensor's offset is learned. Quick moves from one still point to another come out close to real. Slow, gliding
+moves are under-counted because their acceleration is below the sensor's noise. **Recenter** or **Zero position**
+sets the start point. `npm test` runs simulated moves of known length through the tracker.
+
 ## Local development
 
 ```bash

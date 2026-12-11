@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PhoneModel, H } from './phoneModel.js';
 import { Graph } from './graph.js';
 import { makeBat, makeRacquet, makePistol } from './props.js';
+import { Tracker } from './tracker.js';
 import { peerIdFor, newCode, peerError, PEER_OPTIONS, iceState } from './link.js';
 
 const PAGES = 'https://5panners.github.io/accelerometer/';
@@ -41,13 +42,13 @@ const FLOOR = -1.25;
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.35 }));
 floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = true;
 scene.add(floor);
-const grid = new THREE.GridHelper(12, 24, '#3b4456', '#252c38');
+const grid = new THREE.GridHelper(40, 40, '#46506a', '#252c38');   // 1 unit = 10 cm: 10 cm squares over 4 m
 grid.position.y = FLOOR + 0.001; scene.add(grid);
 // "toward the screen" marker on the floor: recentering points the phone's top this way
 const away = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, FLOOR + 0.01, -1.3), 0.6, '#3b4456', 0.18, 0.12);
 scene.add(away);
 
-const mover = new THREE.Group();     // displacement from movement
+const mover = new THREE.Group();     // real-scale position from the tracker (1 unit = 10 cm)
 const turner = new THREE.Group();    // orientation
 const phone = new PhoneModel();
 turner.add(phone.group);
@@ -66,14 +67,14 @@ const MODELS = {
   pistol:  { obj: makePistol(),  scale: 1,   home: [2.6, 1.7, 3.3], floor: -1.6 },
 };
 for (const m of Object.values(MODELS)) { m.obj.scale.setScalar(m.scale); m.obj.visible = false; if (m.obj !== phone.group) turner.add(m.obj); }
-let model = null;
+let model = null, floorY = -1.25;
 function setModel(id, { tell = true } = {}) {
   if (!MODELS[id]) id = 'phone';
   const m = MODELS[id];
   if (model !== id) {
     for (const k in MODELS) MODELS[k].obj.visible = k === id;
     axes.visible = !!m.axes;
-    floor.position.y = m.floor; grid.position.y = m.floor + 0.001; away.position.y = m.floor + 0.01;
+    floorY = m.floor;
     HOME.set(...m.home); camera.position.copy(HOME); controls.target.set(0, 0, 0);
     model = id;
     localStorage.setItem('pm-model', id);
@@ -88,7 +89,16 @@ const accArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vec
 accArrow.visible = false;
 mover.add(accArrow);
 
-const TRAIL = 120;
+// where tracking started, and a line from there to the phone
+const originMark = new THREE.Group();
+const ringMat = new THREE.MeshBasicMaterial({ color: '#5aa9ff', transparent: true, opacity: 0.8, depthWrite: false });
+originMark.add(new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.012, 6, 32), ringMat));
+scene.add(originMark);
+const offsetGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const offsetLine = new THREE.Line(offsetGeo, new THREE.LineDashedMaterial({ color: '#5aa9ff', dashSize: 0.1, gapSize: 0.07 }));
+scene.add(offsetLine);
+
+const TRAIL = 400;
 const trailPos = new Float32Array(TRAIL * 3);
 const trailGeo = new THREE.BufferGeometry();
 trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
@@ -119,7 +129,7 @@ const st = {
   qEarth: new THREE.Quaternion(), qYaw: new THREE.Quaternion(), qTarget: new THREE.Quaternion(), yawSet: false,
   sign: 1, signVote: 0,                         // iOS has reported accelerations with the opposite sign to the spec
   a: [0, 0, 0], g: [0, 0, 0], r: [0, 0, 0], o: [0, 0, 0], h: null,
-  aw: new THREE.Vector3(), vel: new THREE.Vector3(), pos: new THREE.Vector3(),
+  aw: new THREE.Vector3(), pos: new THREE.Vector3(), tracker: new Tracker(),
   count: 0, dropped: 0, lastSeq: -1, arrivals: [], intervals: [], rtt: null,
   peakA: 0, peakR: 0, maxG: 0, minG: Infinity, jolts: 0, inJolt: false, freefalls: 0, inFree: false, turned: 0,
   since: 0, lastTs: null, dirty: true, device: '',
@@ -133,9 +143,14 @@ function recenter() {
   const yaw = Math.atan2(-v.x, v.y);
   st.qYaw.setFromAxisAngle(Z, -yaw);
   st.yawSet = true;
+  zeroPosition();
+}
+function zeroPosition() {
+  st.tracker.reset(); st.pos.set(0, 0, 0); trailN = 0; st.dirty = true;
 }
 
-const tmp = new THREE.Vector3(), up = new THREE.Vector3(), qInv = new THREE.Quaternion();
+const tmp = new THREE.Vector3(), up = new THREE.Vector3(), qInv = new THREE.Quaternion(), tw = new THREE.Vector3();
+const toWorld = (v) => { tw.set(v[0], v[1], v[2]).applyQuaternion(st.qTarget); return [tw.x, tw.y, tw.z]; };
 function onSample(m) {
   const now = performance.now();
   if (st.lastSeq >= 0 && m.s > st.lastSeq + 1 && m.s - st.lastSeq < 5000) st.dropped += m.s - st.lastSeq - 1;
@@ -168,10 +183,9 @@ function onSample(m) {
   st.qTarget.copy(qMap).multiply(st.qYaw).multiply(st.qEarth);
   st.aw.set(...st.a).applyQuaternion(st.qTarget);
 
-  // movement: integrate acceleration, but leak velocity and pull back to the centre so it never drifts away
-  st.vel.addScaledVector(st.aw, dt * 6).multiplyScalar(Math.exp(-dt * 3.5));
-  st.pos.addScaledVector(st.vel, dt).multiplyScalar(Math.exp(-dt * 2.5));
-  if (st.pos.length() > 1.4) st.pos.setLength(1.4);
+  // real-scale position (metres → scene units of 10 cm)
+  const p = st.tracker.step(st.a, Math.hypot(...st.r), toWorld, dt);
+  st.pos.set(p[0] * 10, p[1] * 10, p[2] * 10);
 
   const am = Math.hypot(...st.a), rm = Math.hypot(...st.r), gm = Math.hypot(...st.g) / G;
   st.peakA = Math.max(st.peakA, am); st.peakR = Math.max(st.peakR, rm);
@@ -236,8 +250,16 @@ function renderStats() {
   set('rPeak', `${st.peakR.toFixed(0)} °/s`);
   set('rTotal', `${st.turned.toFixed(0)}° (${(st.turned / 360).toFixed(1)} turns)`);
 
+  const tr = st.tracker, P = tr.pos;
+  set('pX', fmtCm(P[0])); set('pY', fmtCm(P[1])); set('pZ', fmtCm(-P[2]));
+  set('pD', `${(Math.hypot(...P) * 100).toFixed(1)}`);
+  set('pPath', `${(tr.path * 100).toFixed(0)} cm`);
+  set('pState', tr.still ? `still · drift reset${tr.moves ? ` · last move ${tr.lastMove.toFixed(2)} s` : ''}` : `moving ${tr.movingFor.toFixed(1)} s${tr.movingFor > 3 ? ' · drift guard on' : ''}`);
+  set('pBias', `${(Math.hypot(...tr.bias) * 1000).toFixed(0)} mm/s²`);
+
   $('pose').innerHTML = `${p}<small>${(gl / G).toFixed(2)} g · ${am.toFixed(1)} m/s² · ${rm.toFixed(0)} °/s</small>`;
 }
+const fmtCm = (m) => `${m >= 0 ? '+' : '−'}${Math.abs(m * 100).toFixed(1)}`;
 const compass = (h) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(h / 45) % 8];
 
 /* ============================================================== graphs */
@@ -255,12 +277,24 @@ function frame(now) {
   if (st.count) {
     turner.quaternion.slerp(st.qTarget, 1 - Math.exp(-dt * 30));
     mover.position.lerp(st.pos, 1 - Math.exp(-dt * 30));
+    // keep the phone in view: the camera's target drifts after it, and the camera moves with its target
+    tmp.copy(controls.target);
+    controls.target.lerp(mover.position, 1 - Math.exp(-dt * 1.5));
+    camera.position.add(tmp.subVectors(controls.target, tmp));
     const al = st.aw.length();
     accArrow.visible = al > 0.25;
     if (accArrow.visible) { accArrow.setDirection(tmp.copy(st.aw).normalize()); accArrow.setLength(Math.min(2.2, 0.25 + al * 0.12), 0.16, 0.1); }
   } else {
     turner.rotation.set(-0.9, now / 2600, 0); // idle spin until a phone connects
   }
+  // floor stays at its height unless the phone goes below it; origin marker and the line out to the phone
+  const fy = Math.min(floorY, mover.position.y + floorY);
+  floor.position.y = fy; grid.position.y = fy + 0.001; away.position.y = fy + 0.01;
+  originMark.position.set(0, fy + 0.01, 0); originMark.rotation.x = -Math.PI / 2;
+  offsetGeo.attributes.position.setXYZ(1, mover.position.x, mover.position.y, mover.position.z);
+  offsetGeo.attributes.position.needsUpdate = true; offsetLine.computeLineDistances();
+  offsetLine.visible = mover.position.length() > 0.15;
+
   // trail of where the phone has been
   trailPos.copyWithin(3, 0, (TRAIL - 1) * 3);
   trailPos[0] = mover.position.x; trailPos[1] = mover.position.y; trailPos[2] = mover.position.z;
@@ -407,7 +441,8 @@ $('btnPause').onclick = (e) => {
   e.target.textContent = p ? 'Resume graphs' : 'Pause graphs';
   e.target.classList.toggle('on', p);
 };
-$('btnView').onclick = () => { camera.position.copy(HOME); controls.target.set(0, 0, 0); st.pos.set(0, 0, 0); st.vel.set(0, 0, 0); };
+$('btnView').onclick = () => { camera.position.copy(HOME).add(mover.position); controls.target.copy(mover.position); };
+$('btnZero').onclick = () => zeroPosition();
 $('btnPair').onclick = () => { $('pair').hidden = !$('pair').hidden; };
 $('pair').onclick = (e) => { if (e.target === $('pair') && st.connected) $('pair').hidden = true; };
 
