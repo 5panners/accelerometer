@@ -27,6 +27,9 @@ header .tools { display: flex; gap: 6px; }
 
 .view { position: relative; background: radial-gradient(ellipse at 50% 30%, #1d2636, #0d1117 70%); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-height: 0; }
 .view canvas { display: block; width: 100%; height: 100%; }
+.models { position: absolute; right: 10px; top: 10px; display: flex; gap: 4px; background: rgba(13,17,23,.6); padding: 4px; border-radius: 10px; border: 1px solid var(--line); z-index: 1; }
+.models button { border: 0; background: transparent; padding: 5px 10px; font-size: 13px; }
+.models button.sel { background: #1f6feb; color: #fff; }
 .view .legend { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); display: flex; gap: 12px; pointer-events: none; }
 .view .pose { position: absolute; left: 12px; top: 10px; font-size: 22px; font-weight: 650; pointer-events: none; text-shadow: 0 2px 8px #000; }
 .view .pose small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
@@ -84,5 +87,8 @@ button.secondary { padding: 12px; border-radius: 12px; }
 .phone-live { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .phone-live .row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .phone-live .row span { color: var(--muted); }
+.phone-models { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.phone-models button { padding: 14px 8px; border-radius: 12px; font-size: 16px; }
+.phone-models button.sel { background: #1f6feb; border-color: #388bfd; color: #fff; }
 .phone-live .row b { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-weight: 500; white-space: pre; }
 .warn { background: #3a2a10; border: 1px solid #8a6416; color: #f5d48a; padding: 10px 12px; border-radius: 10px; }

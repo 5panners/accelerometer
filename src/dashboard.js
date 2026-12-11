@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PhoneModel, H } from './phoneModel.js';
 import { Graph } from './graph.js';
+import { makeBat, makeRacquet, makePistol } from './props.js';
 import { peerIdFor, newCode, peerError, PEER_OPTIONS, iceState } from './link.js';
 
 const PAGES = 'https://5panners.github.io/accelerometer/';
@@ -24,16 +25,16 @@ view.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 100);
-const HOME = new THREE.Vector3(0, 2.0, 3.6);
+const HOME = new THREE.Vector3(0, 2.0, 3.6);   // per model, see setModel()
 camera.position.copy(HOME);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.target.set(0, 0, 0); controls.minDistance = 1.2; controls.maxDistance = 12;
+controls.enableDamping = true; controls.target.set(0, 0, 0); controls.minDistance = 1.2; controls.maxDistance = 30;
 
 scene.add(new THREE.HemisphereLight('#c8d6ff', '#20242c', 0.6));
 const sun = new THREE.DirectionalLight('#ffffff', 2.2);
 sun.position.set(2.5, 5, 3); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.5, far: 15 });
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 20 });
 scene.add(sun);
 
 const FLOOR = -1.25;
@@ -56,6 +57,30 @@ for (const [dir, col] of [[[1, 0, 0], '#ff6b6b'], [[0, 1, 0], '#5bd37a'], [[0, 0
   axes.add(new THREE.ArrowHelper(new THREE.Vector3(...dir), new THREE.Vector3(), len, col, 0.1, 0.06));
 }
 turner.add(axes);
+
+// What the phone is shown as. Props swing around the grip (the origin), so each gets its own camera and floor.
+const MODELS = {
+  phone:   { obj: phone.group,   scale: 1,   home: [0, 2.0, 3.6], floor: -1.25, axes: true },
+  bat:     { obj: makeBat(),     scale: 1,   home: [0, 2.8, 5.6], floor: -2.3 },
+  racquet: { obj: makeRacquet(), scale: 0.5, home: [0, 3.8, 7.8], floor: -3.3 },
+  pistol:  { obj: makePistol(),  scale: 1,   home: [2.6, 1.7, 3.3], floor: -1.6 },
+};
+for (const m of Object.values(MODELS)) { m.obj.scale.setScalar(m.scale); m.obj.visible = false; if (m.obj !== phone.group) turner.add(m.obj); }
+let model = null;
+function setModel(id, { tell = true } = {}) {
+  if (!MODELS[id]) id = 'phone';
+  const m = MODELS[id];
+  if (model !== id) {
+    for (const k in MODELS) MODELS[k].obj.visible = k === id;
+    axes.visible = !!m.axes;
+    floor.position.y = m.floor; grid.position.y = m.floor + 0.001; away.position.y = m.floor + 0.01;
+    HOME.set(...m.home); camera.position.copy(HOME); controls.target.set(0, 0, 0);
+    model = id;
+    localStorage.setItem('pm-model', id);
+    document.querySelectorAll('#models button').forEach((b) => b.classList.toggle('sel', b.dataset.model === id));
+  }
+  if (tell) sendPhone({ t: 'model', id });
+}
 mover.add(turner);
 scene.add(mover);
 
@@ -333,6 +358,7 @@ function host() {
       conn = c; lastData = performance.now();
       st.connected = true; st.since = st.since || Date.now(); st.lastSeq = -1; st.lastTs = null;
       setConn('Phone connected', 'good');
+      sendPhone({ t: 'model', id: model });
       $('pair').hidden = true;
       clearInterval(pingTimer);
       pingTimer = setInterval(() => { if (c.open) try { c.send({ t: 'ping', c: performance.now() }); } catch { /* closing */ } }, 1000);
@@ -343,12 +369,14 @@ function host() {
       if (m.t === 'm' && Array.isArray(m.a) && Array.isArray(m.g) && Array.isArray(m.r) && Array.isArray(m.o)) onSample(m);
       else if (m.t === 'pong') { const rtt = performance.now() - m.c; st.rtt = st.rtt == null ? rtt : st.rtt * 0.7 + rtt * 0.3; }
       else if (m.t === 'recenter') recenter();
+      else if (m.t === 'model') setModel(m.id);
       else if (m.t === 'hello') st.device = /iPhone/.test(m.ua) ? 'iPhone' : /Android/.test(m.ua) ? 'Android' : 'phone';
     });
     c.on('close', () => { if (conn === c) phoneGone('Phone disconnected'); });
     c.on('error', () => {});
   });
 }
+function sendPhone(m) { if (conn?.open) try { conn.send(m); } catch { /* closing */ } }
 function phoneGone(text) {
   try { conn?.close(); } catch { /* gone */ }
   conn = null; st.connected = false; st.dirty = true;
@@ -367,6 +395,8 @@ host();
 
 /* ============================================================== toolbar */
 $('btnRecenter').onclick = recenter;
+document.querySelectorAll('#models button').forEach((b) => { b.onclick = () => setModel(b.dataset.model); });
+setModel(localStorage.getItem('pm-model') || 'phone', { tell: false });
 $('btnPeaks').onclick = () => {
   Object.assign(st, { peakA: 0, peakR: 0, maxG: 0, minG: Infinity, jolts: 0, freefalls: 0, turned: 0, dropped: 0 });
   st.dirty = true;
@@ -459,4 +489,4 @@ async function linkStats() {
 setInterval(() => { linkStats().catch(() => {}); }, 1000);
 
 // for testing without a phone: window.__pm.feed({...sample})
-window.__pm = { feed: (m) => { st.connected = true; onSample(m); }, st, get conn() { return conn; }, get peer() { return peer; } };
+window.__pm = { feed: (m) => { st.connected = true; onSample(m); }, st, get conn() { return conn; }, get peer() { return peer; }, camera, controls, setModel };

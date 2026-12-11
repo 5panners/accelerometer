@@ -23,6 +23,14 @@
     <p id="status" class="status">Not connected</p>
 
     <section id="live" class="phone-live" hidden>
+      <div class="row"><span>Show on the Mac as</span></div>
+      <div class="phone-models" id="models">
+        <button data-model="phone">📱 Phone</button>
+        <button data-model="bat">🏓 Table tennis</button>
+        <button data-model="racquet">🎾 Tennis</button>
+        <button data-model="pistol">🔫 Pistol</button>
+      </div>
+      <p class="muted small" id="holdTip"></p>
       <div class="row"><span>Rate</span><b id="hz">–</b></div>
       <div class="row"><span>Acceleration</span><b id="acc">–</b></div>
       <div class="row"><span>With gravity</span><b id="grav">–</b></div>
@@ -105,6 +113,7 @@
         });
         c.on('data', (m) => {
           if (m?.t === 'ping') { lastPing = performance.now(); c.send({ t: 'pong', c: m.c }); }
+          else if (m?.t === 'model') showModel(m.id);
         });
         c.on('close', () => { if (conn === c) again('The dashboard connection closed.', 1500); });
         c.on('error', () => {});
@@ -164,6 +173,19 @@
     });
 
     $('recenter').addEventListener('click', () => send({ t: 'recenter' }));
+
+    // model picker, kept in step with the dashboard (either side can change it)
+    const TIPS = {
+      phone: '',
+      bat: 'Hold the phone like the bat handle: top towards the blade, screen = red forehand side.',
+      racquet: 'Hold the phone like the racquet grip: top towards the head, screen = forehand face.',
+      pistol: 'Lay the phone flat in your palm, screen up, top pointing where you aim.',
+    };
+    function showModel(id) {
+      document.querySelectorAll('#models button').forEach((b) => b.classList.toggle('sel', b.dataset.model === id));
+      $('holdTip').textContent = TIPS[id] || '';
+    }
+    document.querySelectorAll('#models button').forEach((b) => b.addEventListener('click', () => { showModel(b.dataset.model); send({ t: 'model', id: b.dataset.model }); }));
   </script>
 </body>
 </html>
