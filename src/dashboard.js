@@ -63,12 +63,23 @@ turner.add(axes);
 // What the phone is shown as. Props swing around the grip (the origin), so each gets its own camera and floor.
 const MODELS = {
   phone:   { obj: phone.group,   scale: 1,   home: [0, 2.0, 3.6], floor: -1.25, axes: true },
-  bat:     { obj: makeBat(),     scale: 1,   home: [0, 4.2, 8.6], target: [0, 2.2, 0], floor: -2.3, game: true },
+  bat:     { obj: makeBat(),     scale: 1,   home: [0, 4.2, 8.6], target: [0, 2.2, 0], floor: -2.3, game: true,
+             wall: { home: [2.6, 4.2, 8.5], target: [0, 1.2, -6] } },
   racquet: { obj: makeRacquet(), scale: 0.5, home: [0, 3.8, 7.8], floor: -3.3 },
   pistol:  { obj: makePistol(),  scale: 1,   home: [2.6, 1.7, 3.3], floor: -1.6 },
 };
 for (const m of Object.values(MODELS)) { m.obj.scale.setScalar(m.scale); m.obj.visible = false; if (m.obj !== phone.group) turner.add(m.obj); }
 let model = null;
+// camera per model, and for the bat per game mode
+function placeCamera(m) {
+  const v = m.game && game.mode === 'wall' && m.wall ? m.wall : m;
+  HOME.set(...v.home); camera.position.copy(HOME); controls.target.set(...(v.target || [0, 0, 0]));
+}
+function setGameMode(mode, { tell = true } = {}) {
+  game.setMode(mode);
+  if (model === 'bat') placeCamera(MODELS.bat);
+  if (tell) sendPhone({ t: 'gameMode', mode: game.mode });
+}
 function setModel(id, { tell = true } = {}) {
   if (!MODELS[id]) id = 'phone';
   const m = MODELS[id];
@@ -76,7 +87,7 @@ function setModel(id, { tell = true } = {}) {
     for (const k in MODELS) MODELS[k].obj.visible = k === id;
     axes.visible = !!m.axes;
     floor.position.y = m.floor; grid.position.y = m.floor + 0.001; away.position.y = m.floor + 0.01;
-    HOME.set(...m.home); camera.position.copy(HOME); controls.target.set(...(m.target || [0, 0, 0]));
+    placeCamera(m);
     if (m.game) game.start(); else game.stop();
     $('game').hidden = !m.game;
     model = id;
@@ -91,10 +102,21 @@ scene.add(mover);
 // keep-up mini-game with the table tennis bat
 const game = new KeepUp(scene);
 game.onChange = (g) => {
+  const wall = g.mode === 'wall';
+  document.querySelectorAll('.game-modes button').forEach((b) => b.classList.toggle('sel', b.dataset.mode === g.mode));
   $('gHits').textContent = g.hits; $('gBest').textContent = g.best;
-  $('gApex').textContent = g.hits ? `${g.apex.toFixed(0)} cm` : '–';
+  $('gUnit').textContent = wall ? 'returns' : 'hits';
+  $('gStatLabel').textContent = wall ? 'Last shot' : 'Last bounce';
+  $('gApex').textContent = wall ? (g.shot ? `${g.shot.toFixed(0)} km/h` : '–') : g.hits ? `${g.apex.toFixed(0)} cm` : '–';
   $('gBounceVal').textContent = g.bounce.toFixed(2);
   if (document.activeElement !== $('gBounce')) $('gBounce').value = g.bounce;
+  if (wall) {
+    $('gMsg').textContent = g.state === 'missed' ? (g.hits ? `Rally over after ${g.hits} return${g.hits === 1 ? '' : 's'}. New ball…` : 'Missed! New ball…')
+      : g.state === 'serve' ? 'Here it comes: hold the bat up facing the wall' : g.state === 'dead' ? 'Swing at it! Just blocking does not count'
+      : g.hits ? '' : 'Swing to hit it back at the wall. One table bounce allowed each way';
+    sendPhone({ t: 'game', ...g });
+    return;
+  }
   $('gMsg').textContent = g.state === 'missed' ? (g.hits ? `Dropped it after ${g.hits} hit${g.hits === 1 ? '' : 's'}! New ball…` : 'Missed! New ball…')
     : g.ready ? 'Keep the bat level so the ball stays on, then flick up to toss it' : g.hits ? '' : 'Keep it bouncing: small flicks up as it lands';
   sendPhone({ t: 'game', ...g });
@@ -388,7 +410,7 @@ function host() {
       st.connected = true; st.since = st.since || Date.now(); st.lastSeq = -1; st.lastTs = null;
       setConn('Phone connected', 'good');
       sendPhone({ t: 'model', id: model });
-      if (model === 'bat') game.changed();
+      game.changed();
       $('pair').hidden = true;
       clearInterval(pingTimer);
       pingTimer = setInterval(() => { if (c.open) try { c.send({ t: 'ping', c: performance.now() }); } catch { /* closing */ } }, 1000);
@@ -402,6 +424,7 @@ function host() {
       else if (m.t === 'model') setModel(m.id);
       else if (m.t === 'drop' && model === 'bat') game.start();
       else if (m.t === 'bounce') game.setBounce(m.e);
+      else if (m.t === 'gameMode') setGameMode(m.mode, { tell: false });
       else if (m.t === 'hello') { st.device = /iPhone/.test(m.ua) ? 'iPhone' : /Android/.test(m.ua) ? 'Android' : 'phone'; showBuild(m.build); }
     });
     c.on('close', () => { if (conn === c) phoneGone('Phone disconnected'); });
@@ -440,6 +463,26 @@ showBuild(null);
 /* ============================================================== toolbar */
 $('btnRecenter').onclick = recenter;
 $('gBounce').oninput = (e) => game.setBounce(e.target.value);
+document.querySelectorAll('.game-modes button').forEach((b) => { b.onclick = () => setGameMode(b.dataset.mode); });
+
+// full screen for the 3D view. Where the browser refuses real full screen (embedded views), the view fills the
+// whole window instead; Esc or the button leaves either way.
+const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement) || $('view').classList.contains('max');
+function setMax(on) { $('view').classList.toggle('max', on); fsChanged(); }
+$('btnFs').onclick = async () => {
+  const v = $('view');
+  if (v.classList.contains('max')) return setMax(false);
+  if (document.fullscreenElement || document.webkitFullscreenElement) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  try {
+    const req = v.requestFullscreen || v.webkitRequestFullscreen;
+    if (!req) throw new Error('no full screen');
+    await req.call(v);
+  } catch { setMax(true); }
+};
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('view').classList.contains('max')) setMax(false); });
+function fsChanged() { $('btnFs').textContent = isFs() ? '✕' : '⛶'; resize(); }
+document.addEventListener('fullscreenchange', fsChanged);
+document.addEventListener('webkitfullscreenchange', fsChanged);
 game.changed();
 $('gDrop').onclick = () => { game.unlockAudio(); if (model === 'bat') game.start(); };
 document.addEventListener('pointerdown', () => game.unlockAudio());

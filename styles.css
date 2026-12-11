@@ -33,7 +33,14 @@ header .tools { display: flex; gap: 6px; }
 .models { position: absolute; right: 10px; top: 10px; display: flex; gap: 4px; background: rgba(13,17,23,.6); padding: 4px; border-radius: 10px; border: 1px solid var(--line); z-index: 1; }
 .models button { border: 0; background: transparent; padding: 5px 10px; font-size: 13px; }
 .models button.sel { background: #1f6feb; color: #fff; }
-.game { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); display: grid; grid-template-columns: auto auto; gap: 4px 16px; align-items: center; background: rgba(13,17,23,.72); border: 1px solid var(--line); border-radius: 14px; padding: 8px 16px; z-index: 1; }
+.game { position: absolute; left: 12px; top: 62px; display: grid; grid-template-columns: auto auto; gap: 4px 16px; align-items: center; background: rgba(13,17,23,.72); border: 1px solid var(--line); border-radius: 14px; padding: 8px 16px; z-index: 1; }
+.game-modes { grid-column: 1 / -1; display: flex; gap: 4px; justify-content: center; }
+.game-modes button { padding: 3px 12px; font-size: 12px; border-radius: 99px; }
+.game-modes button.sel { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 600; }
+.fs-btn { position: absolute; right: 10px; bottom: 10px; z-index: 1; font-size: 18px; line-height: 1; padding: 6px 9px; background: rgba(13,17,23,.6); }
+.view:fullscreen { border-radius: 0; border: 0; }
+.view.max { position: fixed; inset: 0; z-index: 50; border-radius: 0; border: 0; }
+.view:-webkit-full-screen { border-radius: 0; border: 0; width: 100%; height: 100%; }
 .game-score { display: flex; align-items: baseline; gap: 6px; }
 .game-score b { font-size: 46px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
 .game-score span { color: var(--muted); }
@@ -104,6 +111,9 @@ button.secondary { padding: 12px; border-radius: 12px; }
 .phone-game { text-align: center; padding: 8px 0 4px; }
 .phone-game b { display: block; font-size: 64px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
 .phone-game span { color: var(--muted); font-size: 14px; }
+.phone-modes { display: flex; gap: 8px; margin-bottom: 10px; }
+.phone-modes button { flex: 1; padding: 10px; border-radius: 12px; }
+.phone-modes button.sel { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 650; }
 .phone-slider { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 14px; color: var(--muted); text-align: left; }
 .phone-slider input { width: 100%; accent-color: var(--accent); height: 28px; }
 .phone-models { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

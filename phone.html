@@ -32,6 +32,7 @@
       </div>
       <p class="muted small" id="holdTip"></p>
       <div class="phone-game" id="gameBox" hidden>
+        <div class="phone-modes" id="pModes"><button data-mode="keepup">Keep-up</button><button data-mode="wall">Wall</button></div>
         <b id="pHits">0</b>
         <span id="pGameMsg">hits · best 0</span>
         <label class="phone-slider">Bounciness <b id="pBounceVal" style="color:var(--text)">0.82</b>
@@ -199,11 +200,22 @@
       $('gameBox').hidden = id !== 'bat';
     }
     function showGame(g) {
+      document.querySelectorAll('#pModes button').forEach((b) => b.classList.toggle('sel', b.dataset.mode === g.mode));
+      if (g.mode === 'wall') {
+        $('pHits').textContent = g.hits;
+        $('pGameMsg').textContent = g.state === 'missed' ? `rally over · best ${g.best}` : g.state === 'dead' ? 'swing at it!' : `returns · best ${g.best}${g.shot ? ` · ${Math.round(g.shot)} km/h` : ''}`;
+        if (g.bounce != null) { $('pBounceVal').textContent = g.bounce.toFixed(2); if (document.activeElement !== $('pBounce')) $('pBounce').value = g.bounce; }
+        return;
+      }
       if (g.bounce != null) { $('pBounceVal').textContent = g.bounce.toFixed(2); if (document.activeElement !== $('pBounce')) $('pBounce').value = g.bounce; }
       $('pHits').textContent = g.hits;
       $('pGameMsg').textContent = g.state === 'missed' ? `dropped it! best ${g.best}` : g.ready ? `flick up to toss · best ${g.best}` : `hits · best ${g.best}${g.hits ? ` · last ${Math.round(g.apex)} cm` : ''}`;
     }
     $('pDrop').addEventListener('click', () => send({ t: 'drop' }));
+    document.querySelectorAll('#pModes button').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('#pModes button').forEach((x) => x.classList.toggle('sel', x === b));
+      send({ t: 'gameMode', mode: b.dataset.mode });
+    }));
     $('pBounce').addEventListener('input', (e) => { $('pBounceVal').textContent = (+e.target.value).toFixed(2); send({ t: 'bounce', e: +e.target.value }); });
     document.querySelectorAll('#models button').forEach((b) => b.addEventListener('click', () => { showModel(b.dataset.model); send({ t: 'model', id: b.dataset.model }); }));
   </script>

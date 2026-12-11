@@ -43,11 +43,13 @@
         <button data-model="racquet">🎾 Tennis</button>
         <button data-model="pistol">🔫 Pistol</button>
       </div>
+      <button class="fs-btn" id="btnFs" title="Full screen (Esc to leave)">⛶</button>
       <div class="game" id="game" hidden>
-        <div class="game-score"><b id="gHits">0</b><span>hits</span></div>
+        <div class="game-modes"><button data-mode="keepup">Keep-up</button><button data-mode="wall">Wall</button></div>
+        <div class="game-score"><b id="gHits">0</b><span id="gUnit">hits</span></div>
         <div class="game-side">
           <div>Best <b id="gBest">0</b></div>
-          <div>Last bounce <b id="gApex">–</b></div>
+          <div><span id="gStatLabel">Last bounce</span> <b id="gApex">–</b></div>
           <label class="game-slider">Bounciness <b id="gBounceVal">0.82</b>
             <input id="gBounce" type="range" min="0.5" max="0.98" step="0.01" value="0.82">
           </label>
