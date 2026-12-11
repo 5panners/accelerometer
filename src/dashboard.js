@@ -272,6 +272,22 @@ async function phoneUrl() {
   return { url: `${PAGES}phone.html#${code}`, cert: false };
 }
 
+// The QR code as a PNG: black modules on white with the standard 4-module quiet zone baked into the pixels.
+// An image (not SVG or CSS colours) is left alone by dark mode, Auto Dark Mode and dark-theme extensions.
+function qrImage(q) {
+  const n = q.getModuleCount(), quiet = 4, scale = 8, size = (n + quiet * 2) * scale;
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, size, size);
+  x.fillStyle = '#000000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + quiet) * scale, (r + quiet) * scale, scale, scale);
+  const img = new Image();
+  img.src = c.toDataURL('image/png');
+  img.alt = 'QR code for the phone page';
+  img.width = img.height = 220;
+  return img;
+}
+
 async function showPairing() {
   $('code').textContent = code; $('codeSmall').textContent = code;
   const { url, cert, alt } = await phoneUrl();
@@ -280,7 +296,7 @@ async function showPairing() {
   $('altLink').textContent = alt ? `No certificate warning: open ${alt} instead (the published copy).` : '';
   if (typeof qrcode !== 'undefined') {
     const q = qrcode(0, 'M'); q.addData(url); q.make();
-    $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    $('qr').replaceChildren(qrImage(q));
   } else $('qr').textContent = 'QR library did not load';
 }
 
