@@ -42,6 +42,15 @@
         <button data-model="racquet">🎾 Tennis</button>
         <button data-model="pistol">🔫 Pistol</button>
       </div>
+      <div class="game" id="game" hidden>
+        <div class="game-score"><b id="gHits">0</b><span>hits</span></div>
+        <div class="game-side">
+          <div>Best <b id="gBest">0</b></div>
+          <div>Last bounce <b id="gApex">–</b></div>
+          <button id="gDrop">Drop new ball</button>
+        </div>
+        <div class="game-msg" id="gMsg"></div>
+      </div>
       <div class="pose" id="pose">Waiting for phone<small>Scan the code to connect</small></div>
       <div class="legend">
         <span><i class="sw" style="background:#f5a524"></i>acceleration</span>

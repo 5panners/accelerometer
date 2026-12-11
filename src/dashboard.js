@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PhoneModel, H } from './phoneModel.js';
 import { Graph } from './graph.js';
 import { makeBat, makeRacquet, makePistol } from './props.js';
+import { KeepUp } from './keepUp.js';
 import { peerIdFor, newCode, peerError, PEER_OPTIONS, iceState } from './link.js';
 
 const PAGES = 'https://5panners.github.io/accelerometer/';
@@ -61,7 +62,7 @@ turner.add(axes);
 // What the phone is shown as. Props swing around the grip (the origin), so each gets its own camera and floor.
 const MODELS = {
   phone:   { obj: phone.group,   scale: 1,   home: [0, 2.0, 3.6], floor: -1.25, axes: true },
-  bat:     { obj: makeBat(),     scale: 1,   home: [0, 2.8, 5.6], floor: -2.3 },
+  bat:     { obj: makeBat(),     scale: 1,   home: [0, 4.2, 8.6], target: [0, 2.2, 0], floor: -2.3, game: true },
   racquet: { obj: makeRacquet(), scale: 0.5, home: [0, 3.8, 7.8], floor: -3.3 },
   pistol:  { obj: makePistol(),  scale: 1,   home: [2.6, 1.7, 3.3], floor: -1.6 },
 };
@@ -74,7 +75,9 @@ function setModel(id, { tell = true } = {}) {
     for (const k in MODELS) MODELS[k].obj.visible = k === id;
     axes.visible = !!m.axes;
     floor.position.y = m.floor; grid.position.y = m.floor + 0.001; away.position.y = m.floor + 0.01;
-    HOME.set(...m.home); camera.position.copy(HOME); controls.target.set(0, 0, 0);
+    HOME.set(...m.home); camera.position.copy(HOME); controls.target.set(...(m.target || [0, 0, 0]));
+    if (m.game) game.start(); else game.stop();
+    $('game').hidden = !m.game;
     model = id;
     localStorage.setItem('pm-model', id);
     document.querySelectorAll('#models button').forEach((b) => b.classList.toggle('sel', b.dataset.model === id));
@@ -83,6 +86,16 @@ function setModel(id, { tell = true } = {}) {
 }
 mover.add(turner);
 scene.add(mover);
+
+// keep-up mini-game with the table tennis bat
+const game = new KeepUp(scene);
+game.onChange = (g) => {
+  $('gHits').textContent = g.hits; $('gBest').textContent = g.best;
+  $('gApex').textContent = g.hits ? `${g.apex.toFixed(0)} cm` : '–';
+  $('gMsg').textContent = g.state === 'missed' ? (g.hits ? `Dropped it after ${g.hits} hit${g.hits === 1 ? '' : 's'}! New ball…` : 'Missed! New ball…') : g.hits ? '' : 'Hold the bat flat, red side up, and keep the ball bouncing';
+  sendPhone({ t: 'game', ...g });
+};
+const gOmega = new THREE.Vector3(), gHand = new THREE.Vector3();
 
 const accArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 1, '#f5a524', 0.16, 0.1);
 accArrow.visible = false;
@@ -119,7 +132,7 @@ const st = {
   qEarth: new THREE.Quaternion(), qYaw: new THREE.Quaternion(), qTarget: new THREE.Quaternion(), yawSet: false,
   sign: 1, signVote: 0,                         // iOS has reported accelerations with the opposite sign to the spec
   a: [0, 0, 0], g: [0, 0, 0], r: [0, 0, 0], o: [0, 0, 0], h: null,
-  aw: new THREE.Vector3(), vel: new THREE.Vector3(), pos: new THREE.Vector3(),
+  aw: new THREE.Vector3(), vel: new THREE.Vector3(), pos: new THREE.Vector3(), vHand: new THREE.Vector3(),
   count: 0, dropped: 0, lastSeq: -1, arrivals: [], intervals: [], rtt: null,
   peakA: 0, peakR: 0, maxG: 0, minG: Infinity, jolts: 0, inJolt: false, freefalls: 0, inFree: false, turned: 0,
   since: 0, lastTs: null, dirty: true, device: '',
@@ -167,6 +180,9 @@ function onSample(m) {
 
   st.qTarget.copy(qMap).multiply(st.qYaw).multiply(st.qEarth);
   st.aw.set(...st.a).applyQuaternion(st.qTarget);
+
+  // hand speed for the keep-up game: a short-lived integral of acceleration (m/s), forgotten within ~¼ s
+  st.vHand.addScaledVector(st.aw, dt).multiplyScalar(Math.exp(-dt * 4));
 
   // movement: integrate acceleration, but leak velocity and pull back to the centre so it never drifts away
   st.vel.addScaledVector(st.aw, dt * 6).multiplyScalar(Math.exp(-dt * 3.5));
@@ -261,6 +277,14 @@ function frame(now) {
   } else {
     turner.rotation.set(-0.9, now / 2600, 0); // idle spin until a phone connects
   }
+  if (model === 'bat' && st.connected) {
+    const bat = MODELS.bat.obj;
+    bat.updateWorldMatrix(true, false);
+    gOmega.set(st.r[1], st.r[2], st.r[0]).multiplyScalar(DEG).applyQuaternion(turner.quaternion);
+    gHand.copy(st.vHand).multiplyScalar(10);
+    game.update(dt, bat.matrixWorld, gOmega, gHand, mover.position, floor.position.y, now);
+  }
+
   // trail of where the phone has been
   trailPos.copyWithin(3, 0, (TRAIL - 1) * 3);
   trailPos[0] = mover.position.x; trailPos[1] = mover.position.y; trailPos[2] = mover.position.z;
@@ -359,6 +383,7 @@ function host() {
       st.connected = true; st.since = st.since || Date.now(); st.lastSeq = -1; st.lastTs = null;
       setConn('Phone connected', 'good');
       sendPhone({ t: 'model', id: model });
+      if (model === 'bat') game.changed();
       $('pair').hidden = true;
       clearInterval(pingTimer);
       pingTimer = setInterval(() => { if (c.open) try { c.send({ t: 'ping', c: performance.now() }); } catch { /* closing */ } }, 1000);
@@ -370,6 +395,7 @@ function host() {
       else if (m.t === 'pong') { const rtt = performance.now() - m.c; st.rtt = st.rtt == null ? rtt : st.rtt * 0.7 + rtt * 0.3; }
       else if (m.t === 'recenter') recenter();
       else if (m.t === 'model') setModel(m.id);
+      else if (m.t === 'drop' && model === 'bat') game.start();
       else if (m.t === 'hello') st.device = /iPhone/.test(m.ua) ? 'iPhone' : /Android/.test(m.ua) ? 'Android' : 'phone';
     });
     c.on('close', () => { if (conn === c) phoneGone('Phone disconnected'); });
@@ -395,6 +421,8 @@ host();
 
 /* ============================================================== toolbar */
 $('btnRecenter').onclick = recenter;
+$('gDrop').onclick = () => { game.unlockAudio(); if (model === 'bat') game.start(); };
+document.addEventListener('pointerdown', () => game.unlockAudio());
 document.querySelectorAll('#models button').forEach((b) => { b.onclick = () => setModel(b.dataset.model); });
 setModel(localStorage.getItem('pm-model') || 'phone', { tell: false });
 $('btnPeaks').onclick = () => {
@@ -489,4 +517,4 @@ async function linkStats() {
 setInterval(() => { linkStats().catch(() => {}); }, 1000);
 
 // for testing without a phone: window.__pm.feed({...sample})
-window.__pm = { feed: (m) => { st.connected = true; onSample(m); }, st, get conn() { return conn; }, get peer() { return peer; }, camera, controls, setModel };
+window.__pm = { feed: (m) => { st.connected = true; onSample(m); }, st, get conn() { return conn; }, get peer() { return peer; }, camera, controls, setModel, game };

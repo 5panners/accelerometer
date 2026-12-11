@@ -30,6 +30,15 @@ header .tools { display: flex; gap: 6px; }
 .models { position: absolute; right: 10px; top: 10px; display: flex; gap: 4px; background: rgba(13,17,23,.6); padding: 4px; border-radius: 10px; border: 1px solid var(--line); z-index: 1; }
 .models button { border: 0; background: transparent; padding: 5px 10px; font-size: 13px; }
 .models button.sel { background: #1f6feb; color: #fff; }
+.game { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); display: grid; grid-template-columns: auto auto; gap: 4px 16px; align-items: center; background: rgba(13,17,23,.72); border: 1px solid var(--line); border-radius: 14px; padding: 8px 16px; z-index: 1; }
+.game-score { display: flex; align-items: baseline; gap: 6px; }
+.game-score b { font-size: 46px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.game-score span { color: var(--muted); }
+.game-side { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+.game-side b { color: var(--text); }
+.game-side button { margin-top: 3px; padding: 3px 10px; font-size: 12px; }
+.game-msg { grid-column: 1 / -1; font-size: 13px; color: #c9d1d9; text-align: center; min-height: 0; }
+.game-msg:empty { display: none; }
 .view .legend { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); display: flex; gap: 12px; pointer-events: none; }
 .view .pose { position: absolute; left: 12px; top: 10px; font-size: 22px; font-weight: 650; pointer-events: none; text-shadow: 0 2px 8px #000; }
 .view .pose small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
@@ -87,6 +96,9 @@ button.secondary { padding: 12px; border-radius: 12px; }
 .phone-live { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .phone-live .row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .phone-live .row span { color: var(--muted); }
+.phone-game { text-align: center; padding: 8px 0 4px; }
+.phone-game b { display: block; font-size: 64px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.phone-game span { color: var(--muted); font-size: 14px; }
 .phone-models { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .phone-models button { padding: 14px 8px; border-radius: 12px; font-size: 16px; }
 .phone-models button.sel { background: #1f6feb; border-color: #388bfd; color: #fff; }

@@ -31,6 +31,11 @@
         <button data-model="pistol">🔫 Pistol</button>
       </div>
       <p class="muted small" id="holdTip"></p>
+      <div class="phone-game" id="gameBox" hidden>
+        <b id="pHits">0</b>
+        <span id="pGameMsg">hits · best 0</span>
+        <button id="pDrop" class="secondary" style="margin-top:8px;width:100%">Drop new ball</button>
+      </div>
       <div class="row"><span>Rate</span><b id="hz">–</b></div>
       <div class="row"><span>Acceleration</span><b id="acc">–</b></div>
       <div class="row"><span>With gravity</span><b id="grav">–</b></div>
@@ -114,6 +119,7 @@
         c.on('data', (m) => {
           if (m?.t === 'ping') { lastPing = performance.now(); c.send({ t: 'pong', c: m.c }); }
           else if (m?.t === 'model') showModel(m.id);
+          else if (m?.t === 'game') showGame(m);
         });
         c.on('close', () => { if (conn === c) again('The dashboard connection closed.', 1500); });
         c.on('error', () => {});
@@ -177,14 +183,20 @@
     // model picker, kept in step with the dashboard (either side can change it)
     const TIPS = {
       phone: '',
-      bat: 'Hold the phone like the bat handle: top towards the blade, screen = red forehand side.',
+      bat: 'Hold the phone like the bat handle, screen up and level. Keep the ball bouncing: flick your wrist up to hit, tilt to steer it.',
       racquet: 'Hold the phone like the racquet grip: top towards the head, screen = forehand face.',
       pistol: 'Lay the phone flat in your palm, screen up, top pointing where you aim.',
     };
     function showModel(id) {
       document.querySelectorAll('#models button').forEach((b) => b.classList.toggle('sel', b.dataset.model === id));
       $('holdTip').textContent = TIPS[id] || '';
+      $('gameBox').hidden = id !== 'bat';
     }
+    function showGame(g) {
+      $('pHits').textContent = g.hits;
+      $('pGameMsg').textContent = g.state === 'missed' ? `dropped it! best ${g.best}` : `hits · best ${g.best}${g.hits ? ` · last ${Math.round(g.apex)} cm` : ''}`;
+    }
+    $('pDrop').addEventListener('click', () => send({ t: 'drop' }));
     document.querySelectorAll('#models button').forEach((b) => b.addEventListener('click', () => { showModel(b.dataset.model); send({ t: 'model', id: b.dataset.model }); }));
   </script>
 </body>

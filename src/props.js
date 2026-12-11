@@ -14,6 +14,10 @@ const mesh = (geo, mat, x = 0, y = 0, z = 0) => {
 const ellipse = (rx, ry) => { const s = new THREE.Shape(); s.absellipse(0, 0, rx, ry, 0, Math.PI * 2, false, 0); return s; };
 
 /* ------------------------------------------------------------ table tennis bat */
+// the blade's playing surface in the bat's own frame, for the keep-up game: centre height, half-width,
+// half-height, and how far each rubber face sits from the middle plane
+export const BAT_BLADE = { cy: 1.22, rx: 0.75, ry: 0.79, face: 0.056 };
+
 export function makeBat() {
   const g = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: '#c99a62', roughness: 0.6 });
@@ -32,8 +36,8 @@ export function makeBat() {
   blade.translate(0, 0, -0.03);
   g.add(mesh(blade, wood, 0, by, 0));
   const rubber = new THREE.ExtrudeGeometry(ellipse(rx - 0.008, ry - 0.008), { depth: 0.02, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2, curveSegments: 48 });
-  g.add(mesh(rubber, red, 0, by, 0.03));
-  const back = mesh(rubber, black, 0, by, -0.03); back.rotation.y = Math.PI; g.add(back);
+  const front = mesh(rubber, red, 0, by, 0.03); front.receiveShadow = true; g.add(front);
+  const back = mesh(rubber, black, 0, by, -0.03); back.rotation.y = Math.PI; back.receiveShadow = true; g.add(back);
   return g;
 }
 
