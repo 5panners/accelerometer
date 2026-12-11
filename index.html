@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phone Motion · Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="dash">
+    <header>
+      <h1>Phone Motion</h1>
+      <span id="conn" class="pill"><i class="dot"></i><span id="connText">Starting…</span></span>
+      <span class="pill">Code <b id="codeSmall" class="mono">––––</b></span>
+      <span class="spacer"></span>
+      <div class="tools">
+        <button id="btnRecenter" title="Hold the phone flat, top pointing at this screen">Recenter</button>
+        <button id="btnPeaks">Reset peaks</button>
+        <button id="btnPause">Pause graphs</button>
+        <button id="btnRecord">● Record CSV</button>
+        <button id="btnView">Reset view</button>
+        <button id="btnPair">Pair</button>
+      </div>
+    </header>
+
+    <section class="view" id="view">
+      <div class="pose" id="pose">Waiting for phone<small>Scan the code to connect</small></div>
+      <div class="legend">
+        <span><i class="sw" style="background:#f5a524"></i>acceleration</span>
+        <span><i class="sw" style="background:#ff6b6b"></i>x</span>
+        <span><i class="sw" style="background:#5bd37a"></i>y</span>
+        <span><i class="sw" style="background:#5aa9ff"></i>z (out of screen)</span>
+        <span>drag to orbit · scroll to zoom</span>
+      </div>
+      <div class="pair" id="pair">
+        <div class="pair-card">
+          <div class="qr" id="qr"></div>
+          <div>
+            <h2>Connect your iPhone</h2>
+            <div class="code" id="code">––––</div>
+            <ol>
+              <li>Scan the QR code with the iPhone camera, or open<br><a id="phoneLink" target="_blank" rel="noopener">…</a></li>
+              <li id="certStep" hidden>If Safari says the connection is not private, tap <b>Show Details</b> → <b>visit this website</b> (it is this Mac's own certificate).</li>
+              <li>Tap <b>Start streaming</b>, then <b>Allow</b> motion access.</li>
+              <li>Hold the phone flat with its top pointing at this screen and tap <b>Recenter</b>.</li>
+            </ol>
+            <p class="muted small" id="altLink"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="stats">
+      <div class="card">
+        <h3>Connection <span id="device"></span></h3>
+        <dl class="kv">
+          <dt>Sample rate</dt><dd class="num" id="sRate">–</dd>
+          <dt>Interval jitter</dt><dd class="num" id="sJitter">–</dd>
+          <dt>Round trip</dt><dd class="num" id="sRtt">–</dd>
+          <dt>Samples / dropped</dt><dd class="num" id="sCount">–</dd>
+          <dt>Axis convention</dt><dd id="sSign">–</dd>
+          <dt>Session</dt><dd class="num" id="sTime">–</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>Orientation <span>degrees</span></h3>
+        <div class="xyz">
+          <div class="z"><label>α yaw</label><b class="num" id="oA">–</b></div>
+          <div class="x"><label>β pitch</label><b class="num" id="oB">–</b></div>
+          <div class="y"><label>γ roll</label><b class="num" id="oG">–</b></div>
+          <div><label>tilt</label><b class="num" id="oTilt">–</b></div>
+        </div>
+        <dl class="kv" style="margin-top:8px">
+          <dt>Compass heading</dt><dd class="num" id="oHead">–</dd>
+          <dt>Pose</dt><dd id="oPose">–</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>Linear acceleration <span>m/s², gravity removed</span></h3>
+        <div class="xyz">
+          <div class="x"><label>x</label><b class="num" id="aX">–</b></div>
+          <div class="y"><label>y</label><b class="num" id="aY">–</b></div>
+          <div class="z"><label>z</label><b class="num" id="aZ">–</b></div>
+          <div><label>|a|</label><b class="num" id="aM">–</b></div>
+        </div>
+        <div class="bar"><i id="aBar"></i></div>
+        <dl class="kv" style="margin-top:8px">
+          <dt>Peak |a|</dt><dd class="num" id="aPeak">–</dd>
+          <dt>Jolts (&gt; 1.2 g)</dt><dd class="num" id="aJolts">0</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>Including gravity <span>g</span></h3>
+        <div class="xyz">
+          <div class="x"><label>x</label><b class="num" id="gX">–</b></div>
+          <div class="y"><label>y</label><b class="num" id="gY">–</b></div>
+          <div class="z"><label>z</label><b class="num" id="gZ">–</b></div>
+          <div><label>total</label><b class="num" id="gM">–</b></div>
+        </div>
+        <dl class="kv" style="margin-top:8px">
+          <dt>Max / min g</dt><dd class="num" id="gMax">–</dd>
+          <dt>Free-falls</dt><dd class="num" id="gFree">0</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>Rotation rate <span>°/s</span></h3>
+        <div class="xyz">
+          <div class="x"><label>β about x</label><b class="num" id="rB">–</b></div>
+          <div class="y"><label>γ about y</label><b class="num" id="rG">–</b></div>
+          <div class="z"><label>α about z</label><b class="num" id="rA">–</b></div>
+          <div><label>|ω|</label><b class="num" id="rM">–</b></div>
+        </div>
+        <dl class="kv" style="margin-top:8px">
+          <dt>Peak |ω|</dt><dd class="num" id="rPeak">–</dd>
+          <dt>Total turned</dt><dd class="num" id="rTotal">–</dd>
+        </dl>
+      </div>
+    </aside>
+
+    <section class="graphs">
+      <div class="graph"><h3>Linear acceleration <span>m/s² · last 10 s</span></h3><canvas id="gA"></canvas></div>
+      <div class="graph"><h3>Including gravity <span>m/s² · last 10 s</span></h3><canvas id="gG"></canvas></div>
+      <div class="graph"><h3>Rotation rate <span>°/s · x y z · last 10 s</span></h3><canvas id="gR"></canvas></div>
+    </section>
+  </div>
+
+  <script type="module" src="src/dashboard.js"></script>
+</body>
+</html>

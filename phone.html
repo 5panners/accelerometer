@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0d1117">
+  <title>Phone Motion · Phone</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body class="phone">
+  <main class="phone-main">
+    <h1>Phone Motion</h1>
+    <p class="muted">Streams this phone's motion sensors to the dashboard on your Mac.</p>
+
+    <label class="code-field">Code on the Mac screen
+      <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="1234">
+    </label>
+    <button id="start" class="big">Start streaming</button>
+    <p id="status" class="status">Not connected</p>
+
+    <section id="live" class="phone-live" hidden>
+      <div class="row"><span>Rate</span><b id="hz">–</b></div>
+      <div class="row"><span>Acceleration</span><b id="acc">–</b></div>
+      <div class="row"><span>With gravity</span><b id="grav">–</b></div>
+      <div class="row"><span>Rotation rate</span><b id="rot">–</b></div>
+      <div class="row"><span>α β γ</span><b id="ori">–</b></div>
+      <button id="recenter" class="secondary">Recenter heading</button>
+      <p class="muted small">Hold the phone flat with its top pointing at the Mac, then tap Recenter.</p>
+    </section>
+
+    <p id="insecure" class="warn" hidden>This page must be opened over <b>https://</b> or iOS will not share the motion sensors.</p>
+  </main>
+
+  <script type="module">
+    import { peerIdFor, peerError } from './src/link.js';
+
+    const $ = (id) => document.getElementById(id);
+    const codeInput = $('code'), startBtn = $('start'), statusEl = $('status');
+    const fromHash = location.hash.replace(/\D/g, '');
+    codeInput.value = fromHash || localStorage.getItem('pm-code') || '';
+    if (!window.isSecureContext) $('insecure').hidden = false;
+
+    let peer = null, conn = null, code = '', streaming = false, seq = 0, retry = 0;
+    let ori = [0, 0, 0], heading = null, count = 0, lastHzAt = performance.now(), hz = 0;
+    const r3 = (v) => (v == null ? 0 : Math.round(v * 1000) / 1000);
+    const setStatus = (text, cls = '') => { statusEl.textContent = text; statusEl.className = `status ${cls}`; };
+
+    async function askPermission() {
+      // iOS 13+: must be called from a tap. Other browsers have no requestPermission and just work.
+      const asks = [];
+      if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) asks.push(DeviceMotionEvent.requestPermission());
+      if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) asks.push(DeviceOrientationEvent.requestPermission());
+      const res = await Promise.all(asks);
+      if (res.some((r) => r !== 'granted')) throw new Error('Motion access was not allowed. Close Safari\'s tab, reopen the page and tap Allow.');
+    }
+
+    let wakeLock = null;
+    async function keepAwake() {
+      try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported or not visible */ }
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && streaming) keepAwake(); });
+
+    function connect() {
+      clearTimeout(retry);
+      try { peer?.destroy(); } catch { /* gone */ }
+      setStatus('Connecting…');
+      peer = new Peer({ debug: 1 });
+      peer.on('error', (err) => {
+        setStatus(peerError(err) + ' Retrying…', 'bad');
+        retry = setTimeout(connect, 2500);
+      });
+      peer.on('open', () => {
+        const c = peer.connect(peerIdFor(code), { reliable: false, serialization: 'json' });
+        conn = c;
+        c.on('open', () => {
+          setStatus(`Connected to dashboard ${code}`, 'good');
+          c.send({ t: 'hello', ua: navigator.userAgent, screen: [screen.width, screen.height] });
+        });
+        c.on('data', (m) => {
+          if (m?.t === 'ping') c.send({ t: 'pong', c: m.c });
+        });
+        c.on('close', () => {
+          if (conn !== c) return;
+          conn = null;
+          setStatus('Dashboard closed the connection. Reconnecting…', 'bad');
+          retry = setTimeout(connect, 2000);
+        });
+        c.on('error', () => {});
+      });
+    }
+
+    function send(m) { if (conn?.open) { try { conn.send(m); } catch { /* closing */ } } }
+
+    window.addEventListener('deviceorientation', (e) => {
+      ori = [r3(e.alpha), r3(e.beta), r3(e.gamma)];
+      if (typeof e.webkitCompassHeading === 'number') heading = r3(e.webkitCompassHeading);
+    });
+
+    window.addEventListener('devicemotion', (e) => {
+      if (!streaming) return;
+      const a = e.acceleration || {}, g = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
+      const m = {
+        t: 'm', s: seq++, ts: r3(performance.now()), i: r3(e.interval),
+        a: [r3(a.x), r3(a.y), r3(a.z)],
+        g: [r3(g.x), r3(g.y), r3(g.z)],
+        r: [r3(r.alpha), r3(r.beta), r3(r.gamma)],
+        o: ori, h: heading, so: screen.orientation?.angle ?? window.orientation ?? 0,
+      };
+      send(m);
+      count++;
+      const now = performance.now();
+      if (now - lastHzAt >= 500) {
+        hz = (count * 1000) / (now - lastHzAt); count = 0; lastHzAt = now;
+        const f = (v) => v.map((x) => x.toFixed(2).padStart(6)).join(' ');
+        $('hz').textContent = `${hz.toFixed(0)} Hz`;
+        $('acc').textContent = f(m.a);
+        $('grav').textContent = f(m.g);
+        $('rot').textContent = f(m.r);
+        $('ori').textContent = m.o.map((x) => x.toFixed(0).padStart(4)).join(' ');
+      }
+    });
+
+    startBtn.addEventListener('click', async () => {
+      code = codeInput.value.replace(/\D/g, '');
+      if (code.length < 4) { setStatus('Type the 4-digit code shown on the Mac.', 'bad'); return; }
+      localStorage.setItem('pm-code', code);
+      try { await askPermission(); } catch (err) { setStatus(err.message, 'bad'); return; }
+      streaming = true;
+      startBtn.textContent = 'Reconnect';
+      $('live').hidden = false;
+      keepAwake();
+      connect();
+    });
+
+    $('recenter').addEventListener('click', () => send({ t: 'recenter' }));
+  </script>
+</body>
+</html>

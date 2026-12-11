@@ -1,0 +1,10 @@
+{
+  "name": "accelerometer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stream an iPhone's accelerometer, gyro and orientation to a live dashboard on the Mac over WebRTC.",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
