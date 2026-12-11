@@ -94,7 +94,8 @@ game.onChange = (g) => {
   $('gApex').textContent = g.hits ? `${g.apex.toFixed(0)} cm` : '–';
   $('gBounceVal').textContent = g.bounce.toFixed(2);
   if (document.activeElement !== $('gBounce')) $('gBounce').value = g.bounce;
-  $('gMsg').textContent = g.state === 'missed' ? (g.hits ? `Dropped it after ${g.hits} hit${g.hits === 1 ? '' : 's'}! New ball…` : 'Missed! New ball…') : g.hits ? '' : 'Hold the bat flat, red side up, and keep the ball bouncing';
+  $('gMsg').textContent = g.state === 'missed' ? (g.hits ? `Dropped it after ${g.hits} hit${g.hits === 1 ? '' : 's'}! New ball…` : 'Missed! New ball…')
+    : g.state === 'held' ? 'Hold the bat level, then flick up to launch the ball' : g.hits ? '' : 'Keep it bouncing: small flicks up as it lands';
   sendPhone({ t: 'game', ...g });
 };
 const gOmega = new THREE.Vector3(), gHand = new THREE.Vector3();

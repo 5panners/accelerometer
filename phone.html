@@ -37,7 +37,7 @@
         <label class="phone-slider">Bounciness <b id="pBounceVal" style="color:var(--text)">0.82</b>
           <input id="pBounce" type="range" min="0.5" max="0.98" step="0.01" value="0.82">
         </label>
-        <button id="pDrop" class="secondary" style="margin-top:8px;width:100%">Drop new ball</button>
+        <button id="pDrop" class="secondary" style="margin-top:8px;width:100%">New ball</button>
       </div>
       <div class="row"><span>Rate</span><b id="hz">–</b></div>
       <div class="row"><span>Acceleration</span><b id="acc">–</b></div>
@@ -198,7 +198,7 @@
     function showGame(g) {
       if (g.bounce != null) { $('pBounceVal').textContent = g.bounce.toFixed(2); if (document.activeElement !== $('pBounce')) $('pBounce').value = g.bounce; }
       $('pHits').textContent = g.hits;
-      $('pGameMsg').textContent = g.state === 'missed' ? `dropped it! best ${g.best}` : `hits · best ${g.best}${g.hits ? ` · last ${Math.round(g.apex)} cm` : ''}`;
+      $('pGameMsg').textContent = g.state === 'missed' ? `dropped it! best ${g.best}` : g.state === 'held' ? `flick up to launch · best ${g.best}` : `hits · best ${g.best}${g.hits ? ` · last ${Math.round(g.apex)} cm` : ''}`;
     }
     $('pDrop').addEventListener('click', () => send({ t: 'drop' }));
     $('pBounce').addEventListener('input', (e) => { $('pBounceVal').textContent = (+e.target.value).toFixed(2); send({ t: 'bounce', e: +e.target.value }); });
