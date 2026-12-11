@@ -11,6 +11,12 @@ iOS only gives motion sensors to HTTPS pages, which GitHub Pages provides.
 The dashboard shows live stats (rate, jitter, round trip, orientation, linear acceleration, g-force, rotation rate, peaks,
 jolts and free-falls), 10-second graphs, a 3D phone that follows the real one, and CSV recording.
 
+## Build number
+
+`src/version.js` holds the build number shown on both pages. Run `sh tools/bump-build.sh` before each commit
+(it writes the next number and stages the file). When the phone connects, the dashboard compares builds and
+says which page to reload if one is an old cached copy.
+
 ## Local development
 
 ```bash

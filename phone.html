@@ -48,17 +48,20 @@
       <p class="muted small">Hold the phone flat with its top pointing at the Mac, then tap Recenter.</p>
     </section>
 
+    <p class="phone-build" id="build">build –</p>
     <p id="insecure" class="warn" hidden>This page must be opened over <b>https://</b> or iOS will not share the motion sensors.</p>
   </main>
 
   <script type="module">
     import { peerIdFor, peerError, PEER_OPTIONS, iceState } from './src/link.js';
+    import { BUILD, BUILT_AT } from './src/version.js';
 
     const $ = (id) => document.getElementById(id);
     const codeInput = $('code'), startBtn = $('start'), statusEl = $('status');
     const fromHash = location.hash.replace(/\D/g, '');
     codeInput.value = fromHash || localStorage.getItem('pm-code') || '';
     if (!window.isSecureContext) $('insecure').hidden = false;
+    $('build').textContent = `build ${BUILD} · ${new Date(BUILT_AT).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
 
     let peer = null, conn = null, code = '', streaming = false, seq = 0, retry = 0, openTimer = 0, attempt = 0, lastPing = 0;
     let ori = [0, 0, 0], heading = null, count = 0, lastHzAt = performance.now(), hz = 0;
@@ -117,7 +120,7 @@
           clearTimeout(openTimer);
           attempt = 0; lastPing = performance.now();
           setStatus(`Connected to dashboard ${code}`, 'good');
-          c.send({ t: 'hello', ua: navigator.userAgent, screen: [screen.width, screen.height] });
+          c.send({ t: 'hello', ua: navigator.userAgent, screen: [screen.width, screen.height], build: BUILD });
         });
         c.on('data', (m) => {
           if (m?.t === 'ping') { lastPing = performance.now(); c.send({ t: 'pong', c: m.c }); }

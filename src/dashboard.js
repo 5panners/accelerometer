@@ -7,6 +7,7 @@ import { PhoneModel, H } from './phoneModel.js';
 import { Graph } from './graph.js';
 import { makeBat, makeRacquet, makePistol } from './props.js';
 import { KeepUp } from './keepUp.js';
+import { BUILD, BUILT_AT } from './version.js';
 import { peerIdFor, newCode, peerError, PEER_OPTIONS, iceState } from './link.js';
 
 const PAGES = 'https://5panners.github.io/accelerometer/';
@@ -401,7 +402,7 @@ function host() {
       else if (m.t === 'model') setModel(m.id);
       else if (m.t === 'drop' && model === 'bat') game.start();
       else if (m.t === 'bounce') game.setBounce(m.e);
-      else if (m.t === 'hello') st.device = /iPhone/.test(m.ua) ? 'iPhone' : /Android/.test(m.ua) ? 'Android' : 'phone';
+      else if (m.t === 'hello') { st.device = /iPhone/.test(m.ua) ? 'iPhone' : /Android/.test(m.ua) ? 'Android' : 'phone'; showBuild(m.build); }
     });
     c.on('close', () => { if (conn === c) phoneGone('Phone disconnected'); });
     c.on('error', () => {});
@@ -423,6 +424,18 @@ setInterval(() => {
   else if (peer.disconnected) { try { peer.reconnect(); } catch { host(); } }
 }, 2000);
 host();
+
+/* ============================================================== build number */
+// The phone reports its build when it connects; a different number means one side is an older cached copy.
+const builtLocal = new Date(BUILT_AT).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function showBuild(phoneBuild) {
+  const el = $('build');
+  const off = phoneBuild != null && phoneBuild !== BUILD;
+  el.textContent = off ? `build ${BUILD} · phone has ${phoneBuild}, reload the ${phoneBuild < BUILD ? 'phone' : 'Mac'} page` : `build ${BUILD}`;
+  el.title = `Dashboard build ${BUILD}, published ${builtLocal}${phoneBuild != null ? ` · phone build ${phoneBuild}` : ''}`;
+  el.classList.toggle('warn', off);
+}
+showBuild(null);
 
 /* ============================================================== toolbar */
 $('btnRecenter').onclick = recenter;

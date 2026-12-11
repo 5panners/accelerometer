@@ -23,6 +23,9 @@ header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; 
 .pill.good .dot { background: var(--good); box-shadow: 0 0 8px var(--good); }
 .pill.bad .dot { background: var(--bad); }
 header .spacer { flex: 1; }
+.build { white-space: nowrap; font-size: 12px; color: var(--muted); font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+.build.warn { color: #f5d48a; }
+.phone-build { text-align: center; font-size: 12px; color: var(--muted); font-family: "SF Mono", ui-monospace, Menlo, monospace; margin-top: 8px; }
 header .tools { display: flex; gap: 6px; }
 
 .view { position: relative; background: radial-gradient(ellipse at 50% 30%, #1d2636, #0d1117 70%); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-height: 0; }
