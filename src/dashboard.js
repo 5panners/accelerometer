@@ -92,6 +92,8 @@ const game = new KeepUp(scene);
 game.onChange = (g) => {
   $('gHits').textContent = g.hits; $('gBest').textContent = g.best;
   $('gApex').textContent = g.hits ? `${g.apex.toFixed(0)} cm` : '–';
+  $('gBounceVal').textContent = g.bounce.toFixed(2);
+  if (document.activeElement !== $('gBounce')) $('gBounce').value = g.bounce;
   $('gMsg').textContent = g.state === 'missed' ? (g.hits ? `Dropped it after ${g.hits} hit${g.hits === 1 ? '' : 's'}! New ball…` : 'Missed! New ball…') : g.hits ? '' : 'Hold the bat flat, red side up, and keep the ball bouncing';
   sendPhone({ t: 'game', ...g });
 };
@@ -396,6 +398,7 @@ function host() {
       else if (m.t === 'recenter') recenter();
       else if (m.t === 'model') setModel(m.id);
       else if (m.t === 'drop' && model === 'bat') game.start();
+      else if (m.t === 'bounce') game.setBounce(m.e);
       else if (m.t === 'hello') st.device = /iPhone/.test(m.ua) ? 'iPhone' : /Android/.test(m.ua) ? 'Android' : 'phone';
     });
     c.on('close', () => { if (conn === c) phoneGone('Phone disconnected'); });
@@ -421,6 +424,8 @@ host();
 
 /* ============================================================== toolbar */
 $('btnRecenter').onclick = recenter;
+$('gBounce').oninput = (e) => game.setBounce(e.target.value);
+game.changed();
 $('gDrop').onclick = () => { game.unlockAudio(); if (model === 'bat') game.start(); };
 document.addEventListener('pointerdown', () => game.unlockAudio());
 document.querySelectorAll('#models button').forEach((b) => { b.onclick = () => setModel(b.dataset.model); });

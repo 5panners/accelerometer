@@ -12,7 +12,8 @@ const U = 10;                    // scene units per metre
 const R = 0.02 * U;              // ball radius
 const GRAV = 9.81 * U;
 const DRAG = 0.14 / U;           // ½ρ·Cd·A / m, per scene unit
-const BOUNCE = 0.82, GRIP = 0.85;
+const GRIP = 0.85;
+export const BOUNCE_DEFAULT = 0.82, BOUNCE_MIN = 0.5, BOUNCE_MAX = 0.98;
 const DROP_HEIGHT = 3.5;         // 35 cm above the blade
 const MIN_HIT_SPEED = 13;        // leaving the blade at 1.3 m/s (≈9 cm up) counts as a hit; slower is a dribble
 
@@ -29,6 +30,7 @@ export class KeepUp {
 
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.prevMatrix = null;
+    this.restitution = +(localStorage.getItem('pm-keepup-bounce') || BOUNCE_DEFAULT);
     this.state = 'off'; this.hits = 0; this.best = +(localStorage.getItem('pm-keepup-best') || 0);
     this.apex = 0; this.lastApex = 0; this.lastHitAt = 0; this.lastContactAt = 0; this.missAt = 0; this.onChange = null;
     this.audio = null;
@@ -40,7 +42,13 @@ export class KeepUp {
 
   start() { this.group.visible = true; this.state = 'drop'; this.prevMatrix = null; }
   stop() { this.group.visible = false; this.state = 'off'; this.changed(); }
-  changed() { this.onChange?.({ state: this.state, hits: this.hits, best: this.best, apex: this.lastApex }); }
+  changed() { this.onChange?.({ state: this.state, hits: this.hits, best: this.best, apex: this.lastApex, bounce: this.restitution }); }
+  // how much of the ball's speed into the blade it keeps coming off it (coefficient of restitution)
+  setBounce(e) {
+    this.restitution = Math.min(BOUNCE_MAX, Math.max(BOUNCE_MIN, +e || BOUNCE_DEFAULT));
+    localStorage.setItem('pm-keepup-bounce', String(this.restitution));
+    this.changed();
+  }
 
   bladeCentre(matrix, out) { return out.set(0, B.cy, 0).applyMatrix4(matrix); }
 
@@ -113,7 +121,7 @@ export class KeepUp {
     const vn = rel.dot(n);
     if (vn < 0) {
       const tangential = this.tmp.copy(rel).addScaledVector(n, -vn).multiplyScalar(GRIP);
-      rel.copy(n).multiplyScalar(-vn * BOUNCE).add(tangential);
+      rel.copy(n).multiplyScalar(-vn * this.restitution).add(tangential);
     }
     this.vel.copy(rel).add(vb);
     this.pos.copy(c).addScaledVector(n, R + 0.002);
@@ -149,18 +157,37 @@ export class KeepUp {
     this.spot.lookAt(this.tmp.copy(this.spot.position).addScaledVector(n, side));
   }
 
-  // a short, hard "tock": a noise click through a resonant band-pass
+  // "tock": a hollow, woody knock. A sine whose pitch drops fast (the knock), a fainter inharmonic overtone that
+  // dies sooner (the wood), and a few milliseconds of filtered noise for the moment of impact. Harder hits are
+  // louder and a little higher.
   tock(strength) {
     try {
       const ctx = (this.audio ||= new AudioContext());
       if (ctx.state !== 'running') return;
-      const len = Math.floor(ctx.sampleRate * 0.03), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.12));
-      const src = ctx.createBufferSource(); src.buffer = buf;
-      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2300 + strength * 900; bp.Q.value = 6;
-      const g = ctx.createGain(); g.gain.value = 0.5 + strength;
-      src.connect(bp).connect(g).connect(ctx.destination); src.start();
+      KeepUp.playTock(ctx, ctx.destination, ctx.currentTime, strength);
     } catch { /* no audio */ }
+  }
+  static playTock(ctx, out, t, strength = 0.5) {
+    const f = 1350 + strength * 350;
+    const master = ctx.createGain(); master.gain.value = 0.35 + strength * 0.5; master.connect(out);
+    const voice = (freq, drop, level, decay) => {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(freq * drop, t + 0.04);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + 0.0015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+      o.connect(g).connect(master); o.start(t); o.stop(t + decay + 0.01);
+    };
+    voice(f, 0.68, 1.0, 0.075);          // the knock
+    voice(f * 2.76, 0.8, 0.28, 0.03);    // woody overtone
+    const n = Math.floor(ctx.sampleRate * 0.006), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+    const ng = ctx.createGain(); ng.gain.value = 0.25;
+    src.connect(hp).connect(ng).connect(master); src.start(t);
   }
   unlockAudio() { try { (this.audio ||= new AudioContext()).resume(); } catch { /* no audio */ } }
 }
